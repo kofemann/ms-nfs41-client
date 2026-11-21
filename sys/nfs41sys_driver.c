@@ -141,28 +141,6 @@ DEFINE_GUID(GUID_ECP_OPEN_PARAMETERS,
 #endif /* !(NTDDI_VERSION >= NTDDI_WIN10_RS3) */
 #endif /* NFS41_DRIVER_ECP_SUPPORT */
 
-#ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
-LOOKASIDE_LIST_EX updowncall_entry_upcall_lookasidelist;
-#endif /* USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM */
-
-#ifdef ENABLE_TIMINGS
-nfs41_timings lookup;
-nfs41_timings readdir;
-nfs41_timings open;
-nfs41_timings close;
-nfs41_timings getattr;
-nfs41_timings setattr;
-nfs41_timings getacl;
-nfs41_timings setacl;
-nfs41_timings volume;
-nfs41_timings read;
-nfs41_timings write;
-nfs41_timings lock;
-nfs41_timings unlock;
-nfs41_timings setexattr;
-nfs41_timings getexattr;
-#endif /* ENABLE_TIMINGS */
-
 DRIVER_INITIALIZE DriverEntry;
 DRIVER_UNLOAD nfs41_driver_unload;
 _Dispatch_type_(IRP_MJ_CREATE) \
@@ -173,26 +151,9 @@ struct _MINIRDR_DISPATCH nfs41_ops;
 PRDBSS_DEVICE_OBJECT nfs41_dev;
 
 
-KEVENT upcallEvent;
-nfs41_updowncall_list upcalllist;
-nfs41_updowncall_list downcalllist;
-
-nfs41_offloadcontext_list offloadcontextlist;
-
-KXID kxid = 0LL;
-LONG open_owner_id = 1;
-
-
 #ifdef NFS41_DRIVER_SYSTEM_LUID_MOUNTS_ARE_GLOBAL
 const LUID SystemLuid = SYSTEM_LUID;
 #endif /* NFS41_DRIVER_SYSTEM_LUID_MOUNTS_ARE_GLOBAL */
-
-/* |unix_time_diff| - needed to convert windows time to unix */
-LARGE_INTEGER unix_time_diff;
-
-
-nfs41_init_driver_state nfs41_init_state = NFS41_INIT_DRIVER_STARTABLE;
-nfs41_start_driver_state nfs41_start_state = NFS41_START_DRIVER_STARTABLE;
 
 NTSTATUS marshall_unicode_string_as_utf8(
     IN OUT unsigned char **pos,
@@ -455,6 +416,7 @@ out:
 }
 
 NTSTATUS nfs41_set_daemon_debuglevel(
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
     DWORD version,
     LONG debuglevel)
 {
@@ -462,13 +424,15 @@ NTSTATUS nfs41_set_daemon_debuglevel(
     nfs41_updowncall_entry *entry = NULL;
 
     DbgEn();
-    status = nfs41_UpcallCreate(NFS41_SYSOP_SET_DAEMON_DEBUGLEVEL, NULL,
-        INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, version, NULL, &entry);
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_SET_DAEMON_DEBUGLEVEL, NULL,
+        INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, version, NULL,
+        &entry);
     if (status) goto out;
 
     entry->u.SetDaemonDebugLevel.debuglevel = debuglevel;
 
-    status = nfs41_UpcallWaitForReply(entry, UPCALL_TIMEOUT_DEFAULT);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, UPCALL_TIMEOUT_DEFAULT);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -482,17 +446,20 @@ out:
 }
 
 NTSTATUS nfs41_shutdown_daemon(
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
     DWORD version)
 {
     NTSTATUS status = STATUS_SUCCESS;
     nfs41_updowncall_entry *entry = NULL;
 
     DbgEn();
-    status = nfs41_UpcallCreate(NFS41_SYSOP_SHUTDOWN, NULL, INVALID_HANDLE_VALUE,
-        INVALID_HANDLE_VALUE, version, NULL, &entry);
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_SHUTDOWN, NULL, INVALID_HANDLE_VALUE,
+        INVALID_HANDLE_VALUE, version, NULL,
+        &entry);
     if (status) goto out;
 
-    status = nfs41_UpcallWaitForReply(entry, UPCALL_TIMEOUT_DEFAULT);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, UPCALL_TIMEOUT_DEFAULT);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -588,7 +555,7 @@ NTSTATUS nfs41_Start(
         goto out;
     }
 
-    InterlockedCompareExchange((PLONG)&nfs41_start_state,
+    InterlockedCompareExchange((PLONG)&DevExt->start_state,
         NFS41_START_DRIVER_STARTED,
         NFS41_START_DRIVER_START_IN_PROGRESS);
 out:
@@ -774,8 +741,8 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
 
             if (io_ctx->ParamsFor.IoCtl.OutputBufferLength >= sizeof(ULONG)) {
                 // map the states to control app's equivalents
-                print_driver_state(nfs41_start_state);
-                switch (nfs41_start_state) {
+                print_driver_state(DevExt->start_state);
+                switch (DevExt->start_state) {
                 case NFS41_START_DRIVER_STARTABLE:
                 case NFS41_START_DRIVER_STOPPED:
                     state = RDR_STOPPED;
@@ -794,7 +761,7 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
                 status = STATUS_INVALID_PARAMETER;
             break;
         case IOCTL_NFS41_START:
-            print_driver_state(nfs41_start_state);
+            print_driver_state(DevExt->start_state);
             if (in_len >= sizeof(DWORD)) {
                 UPDOWNCALL_MEMCPY(&nfs41d_version, inbuf, sizeof(DWORD));
                 DbgP("NFS41 Daemon sent start request with version %d\n",
@@ -803,10 +770,10 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
                     DevExt->nfs41d_version);
                 DevExt->nfs41d_version = nfs41d_version;
             }
-            switch(nfs41_start_state) {
+            switch(DevExt->start_state) {
             case NFS41_START_DRIVER_STARTABLE:
                 (nfs41_start_driver_state)InterlockedCompareExchange(
-                              (PLONG)&nfs41_start_state,
+                              (PLONG)&DevExt->start_state,
                               NFS41_START_DRIVER_START_IN_PROGRESS,
                               NFS41_START_DRIVER_STARTABLE);
                     //lack of break is intentional
@@ -829,8 +796,8 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
             }
             break;
         case IOCTL_NFS41_STOP:
-            if (nfs41_start_state == NFS41_START_DRIVER_STARTED)
-                nfs41_shutdown_daemon(DevExt->nfs41d_version);
+            if (DevExt->start_state == NFS41_START_DRIVER_STARTED)
+                nfs41_shutdown_daemon(DevExt, DevExt->nfs41d_version);
 
             if (RxContext->RxDeviceObject->NumberOfActiveFcbs > 0) {
                 DbgP("IOCTL_NFS41_STOP: device has open handles %ld\n",
@@ -843,7 +810,7 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
             }
 
             state = (nfs41_start_driver_state)InterlockedCompareExchange(
-                        (PLONG)&nfs41_start_state,
+                        (PLONG)&DevExt->start_state,
                         NFS41_START_DRIVER_STARTABLE,
                         NFS41_START_DRIVER_STARTED);
 
@@ -856,7 +823,7 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
             if (in_len == sizeof(LONG)) {
                 LONG debuglevel = 0;
                 UPDOWNCALL_MEMCPY(&debuglevel, inbuf, sizeof(debuglevel));
-                nfs41_set_daemon_debuglevel(DevExt->nfs41d_version,
+                nfs41_set_daemon_debuglevel(DevExt, DevExt->nfs41d_version,
                     debuglevel);
                 status = STATUS_SUCCESS;
             }
@@ -1577,7 +1544,7 @@ NTSTATUS DriverEntry(
     NTSTATUS status;
     ULONG flags = 0, i;
     UNICODE_STRING dev_name, user_dev_name;
-    PNFS41_DEVICE_EXTENSION dev_exts;
+    PNFS41_DEVICE_EXTENSION restrict dev_exts;
     TIME_FIELDS jan_1_1970 = {1970, 1, 1, 0, 0, 0, 0, 0};
 
     DbgEn();
@@ -1625,16 +1592,16 @@ NTSTATUS DriverEntry(
         goto out_unregister;
     }
 
-    KeInitializeEvent(&upcallEvent, SynchronizationEvent, FALSE );
-    ExInitializeFastMutex(&upcalllist.lock);
-    ExInitializeFastMutex(&downcalllist.lock);
-    ExInitializeFastMutex(&offloadcontextlist.lock);
-    InitializeListHead(&upcalllist.head);
-    InitializeListHead(&downcalllist.head);
-    InitializeListHead(&offloadcontextlist.head);
+    KeInitializeEvent(&dev_exts->upcallEvent, SynchronizationEvent, FALSE );
+    ExInitializeFastMutex(&dev_exts->upcalllist.lock);
+    ExInitializeFastMutex(&dev_exts->downcalllist.lock);
+    ExInitializeFastMutex(&dev_exts->offloadcontextlist.lock);
+    InitializeListHead(&dev_exts->upcalllist.head);
+    InitializeListHead(&dev_exts->downcalllist.head);
+    InitializeListHead(&dev_exts->offloadcontextlist.head);
 #ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
     status = ExInitializeLookasideListEx(
-        &updowncall_entry_upcall_lookasidelist, NULL, NULL,
+        &dev_exts->upcall_lookasidelist, NULL, NULL,
         NonPagedPoolNx, 0, sizeof(nfs41_updowncall_entry),
         NFS41_MM_POOLTAG_UP, EX_MAXIMUM_LOOKASIDE_DEPTH_LIMIT);
     if (status != STATUS_SUCCESS) {
@@ -1652,7 +1619,14 @@ NTSTATUS DriverEntry(
     for (i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++)
         drv->MajorFunction[i] = (PDRIVER_DISPATCH)nfs41_FsdDispatch;
 
-    RtlTimeFieldsToTime(&jan_1_1970, &unix_time_diff);
+    dev_exts->kxid = 0LL;
+    dev_exts->open_owner_id = 1;
+    dev_exts->init_state = NFS41_INIT_DRIVER_STARTABLE;
+    dev_exts->start_state = NFS41_START_DRIVER_STARTABLE;
+    RtlTimeFieldsToTime(&jan_1_1970, &dev_exts->unix_time_diff);
+#ifdef ENABLE_TIMINGS
+    RtlZeroMemory(&dev_exts->timings, sizeof(dev_exts->timings));
+#endif /* ENABLE_TIMINGS */
 
 out_unregister:
     if (status != STATUS_SUCCESS)
@@ -1665,13 +1639,16 @@ out:
 /* |nfs41_driver_unload()| - must be public symbol */
 VOID nfs41_driver_unload(IN PDRIVER_OBJECT drv)
 {
+    PRDBSS_DEVICE_OBJECT dev = nfs41_dev;
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtension(dev);
     PRX_CONTEXT RxContext;
     NTSTATUS    status;
     UNICODE_STRING dev_name, pipe_name;
 
     DbgEn();
 
-    RxContext = RxCreateRxContext(NULL, nfs41_dev, RX_CONTEXT_FLAG_IN_FSP);
+    RxContext = RxCreateRxContext(NULL, dev, RX_CONTEXT_FLAG_IN_FSP);
     if (RxContext == NULL) {
         status = STATUS_INSUFFICIENT_RESOURCES;
         goto unload;
@@ -1695,7 +1672,7 @@ unload:
     RxUnload(drv);
 
 #ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
-    ExDeleteLookasideListEx(&updowncall_entry_upcall_lookasidelist);
+    ExDeleteLookasideListEx(&DevExt->upcall_lookasidelist);
 #endif /* USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM */
 
     DbgP("nfs41_driver_unload: driver unloaded 0x%p\n", drv);

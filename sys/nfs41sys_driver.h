@@ -149,27 +149,6 @@ DECLARE_EXTERN_CONST_ANSI_STRING(NfsV3Attributes);
 DECLARE_EXTERN_CONST_ANSI_STRING(NfsSymlinkTargetName);
 DECLARE_EXTERN_CONST_ANSI_STRING(NfsActOnLink);
 
-#ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
-extern LOOKASIDE_LIST_EX updowncall_entry_upcall_lookasidelist;
-#endif /* USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM */
-
-#ifdef ENABLE_TIMINGS
-extern nfs41_timings lookup;
-extern nfs41_timings readdir;
-extern nfs41_timings open;
-extern nfs41_timings close;
-extern nfs41_timings getattr;
-extern nfs41_timings setattr;
-extern nfs41_timings getacl;
-extern nfs41_timings setacl;
-extern nfs41_timings volume;
-extern nfs41_timings read;
-extern nfs41_timings write;
-extern nfs41_timings lock;
-extern nfs41_timings unlock;
-extern nfs41_timings setexattr;
-extern nfs41_timings getexattr;
-#endif /* ENABLE_TIMINGS */
 
 #define RELATIVE(wait) (-(wait))
 #define NANOSECONDS(nanos) (((signed __int64)(nanos)) / 100LL)
@@ -404,8 +383,6 @@ typedef struct _updowncall_list {
     FAST_MUTEX lock;
     LIST_ENTRY head;
 } nfs41_updowncall_list;
-extern nfs41_updowncall_list upcalllist;
-extern nfs41_updowncall_list downcalllist;
 
 
 #define SERVER_NAME_BUFFER_SIZE         1024
@@ -663,21 +640,56 @@ typedef struct _NFS41_SERVER_ENTRY {
     UNICODE_STRING                Name;             // the server name.
 } NFS41_SERVER_ENTRY, *PNFS41_SERVER_ENTRY;
 
+typedef struct _nfs41_offloadcontext_list {
+    FAST_MUTEX lock;
+    LIST_ENTRY head;
+} nfs41_offloadcontext_list;
+
 typedef struct _NFS41_DEVICE_EXTENSION {
     PRDBSS_DEVICE_OBJECT    DeviceObject;
     HANDLE                  SharedMemorySection;
     DWORD                   nfs41d_version;
+    KEVENT                  upcallEvent;
+    nfs41_updowncall_list   upcalllist;
+    nfs41_updowncall_list   downcalllist;
+    KXID                    kxid;
+    LONG                    open_owner_id;
+    LARGE_INTEGER           unix_time_diff;
+    nfs41_init_driver_state init_state;
+    nfs41_start_driver_state start_state;
+#ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
+    LOOKASIDE_LIST_EX       upcall_lookasidelist;
+#endif /* USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM */
+#ifdef ENABLE_TIMINGS
+    struct {
+        nfs41_timings lookup;
+        nfs41_timings readdir;
+        nfs41_timings open;
+        nfs41_timings close;
+        nfs41_timings getattr;
+        nfs41_timings setattr;
+        nfs41_timings getacl;
+        nfs41_timings setacl;
+        nfs41_timings volume;
+        nfs41_timings read;
+        nfs41_timings write;
+        nfs41_timings lock;
+        nfs41_timings unlock;
+        nfs41_timings setexattr;
+        nfs41_timings getexattr;
+    } timings;
+#endif /* ENABLE_TIMINGS */
+    nfs41_offloadcontext_list offloadcontextlist;
 } NFS41_DEVICE_EXTENSION, *PNFS41_DEVICE_EXTENSION;
 
 #define NFS41GetDeviceExtension(DeviceObject)        \
     ((PNFS41_DEVICE_EXTENSION) \
         (((PBYTE)(DeviceObject)) + sizeof(RDBSS_DEVICE_OBJECT)))
-
-typedef struct _nfs41_offloadcontext_list {
-    FAST_MUTEX lock;
-    LIST_ENTRY head;
-} nfs41_offloadcontext_list;
-extern nfs41_offloadcontext_list offloadcontextlist;
+#define NFS41GetDeviceExtensionFromRxContext(RxContext) \
+    NFS41GetDeviceExtension((RxContext)->RxDeviceObject)
+#define NFS41GetDeviceExtensionFromIrp(Irp)             \
+    NFS41GetDeviceExtension(                            \
+        IoGetCurrentIrpStackLocation((Irp))->DeviceObject)
 
 #define RDR_NULL_STATE  0
 #define RDR_UNLOADED    1
@@ -699,18 +711,14 @@ extern nfs41_offloadcontext_list offloadcontextlist;
  */
 #define EXTRA_TIMEOUT_PER_BYTE(size) ((2LL * (size)) / (10*1024*1024LL))
 
-/* Globals */
-extern KEVENT upcallEvent;
-
-extern KXID kxid;
-extern LONG open_owner_id;
-
 #ifdef NFS41_DRIVER_SYSTEM_LUID_MOUNTS_ARE_GLOBAL
 extern const LUID SystemLuid;
 #endif /* NFS41_DRIVER_SYSTEM_LUID_MOUNTS_ARE_GLOBAL */
 
-/* |unix_time_diff| - needed to convert windows time to unix */
-extern LARGE_INTEGER unix_time_diff;
+/*
+ * Global r/w variables
+ */
+extern PRDBSS_DEVICE_OBJECT nfs41_dev;
 
 
 /* Prototypes */
@@ -852,6 +860,7 @@ NTSTATUS unmarshal_nfs41_duplicatedata(
     nfs41_updowncall_entry *cur,
     const unsigned char *restrict *restrict buf);
 void nfs41_remove_offloadcontext_for_srvopen(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN PMRX_SRV_OPEN pSrvopen);
 NTSTATUS marshal_nfs41_queryidmapinfo(
     nfs41_updowncall_entry *entry,
@@ -920,10 +929,12 @@ void unmarshal_nfs41_mount(
     nfs41_updowncall_entry *cur,
     const unsigned char *restrict *restrict buf);
 NTSTATUS nfs41_unmount(
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
     HANDLE session,
     DWORD version,
     DWORD timeout);
 NTSTATUS nfs41_mount(
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
     PNFS41_MOUNT_CONFIG config,
     DWORD sec_flavor,
     PHANDLE session,
@@ -1066,6 +1077,7 @@ void unmarshal_nfs41_getchangeattr(
     PULONGLONG dest_buf,
     const unsigned char *restrict *restrict buf);
 NTSTATUS nfs41_UpcallCreate(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN nfs41_opcodes opcode,
     IN PSECURITY_CLIENT_CONTEXT clnt_sec_ctx,
     IN HANDLE session,
@@ -1075,6 +1087,7 @@ NTSTATUS nfs41_UpcallCreate(
     OUT nfs41_updowncall_entry **entry_out);
 void nfs41_UpcallDestroy(nfs41_updowncall_entry *entry);
 NTSTATUS nfs41_UpcallWaitForReply(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN nfs41_updowncall_entry *entry,
     IN LONGLONG secs);
 NTSTATUS nfs41_upcall(

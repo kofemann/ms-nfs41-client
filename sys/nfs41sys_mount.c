@@ -197,6 +197,7 @@ void unmarshal_nfs41_mount(
 }
 
 NTSTATUS nfs41_unmount(
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
     HANDLE session,
     DWORD version,
     DWORD timeout)
@@ -207,32 +208,34 @@ NTSTATUS nfs41_unmount(
 #ifdef DEBUG_MOUNT
     DbgEn();
 #endif
-    status = nfs41_UpcallCreate(NFS41_SYSOP_UNMOUNT, NULL, session,
-        INVALID_HANDLE_VALUE, version, NULL, &entry);
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_UNMOUNT, NULL, session,
+        INVALID_HANDLE_VALUE, version, NULL,
+        &entry);
     if (status) goto out;
 
-    nfs41_UpcallWaitForReply(entry, timeout);
+    nfs41_UpcallWaitForReply(DevExt, entry, timeout);
 
 out:
     if (entry) {
         nfs41_UpcallDestroy(entry);
     }
 #ifdef ENABLE_TIMINGS
-    print_op_stat("lookup", &lookup, 1);
-    print_op_stat("open", &open, 1);
-    print_op_stat("close", &close, 1);
-    print_op_stat("volume", &volume, 1);
-    print_op_stat("getattr", &getattr, 1);
-    print_op_stat("setattr", &setattr, 1);
-    print_op_stat("getexattr", &getexattr, 1);
-    print_op_stat("setexattr", &setexattr, 1);
-    print_op_stat("readdir", &readdir, 1);
-    print_op_stat("getacl", &getacl, 1);
-    print_op_stat("setacl", &setacl, 1);
-    print_op_stat("read", &read, 1);
-    print_op_stat("write", &write, 1);
-    print_op_stat("lock", &lock, 1);
-    print_op_stat("unlock", &unlock, 1);
+    print_op_stat("lookup", &DevExt->timings.lookup, 1);
+    print_op_stat("open", &DevExt->timings.open, 1);
+    print_op_stat("close", &DevExt->timings.close, 1);
+    print_op_stat("volume", &DevExt->timings.volume, 1);
+    print_op_stat("getattr", &DevExt->timings.getattr, 1);
+    print_op_stat("setattr", &DevExt->timings.setattr, 1);
+    print_op_stat("getexattr", &DevExt->timings.getexattr, 1);
+    print_op_stat("setexattr", &DevExt->timings.setexattr, 1);
+    print_op_stat("readdir", &DevExt->timings.readdir, 1);
+    print_op_stat("getacl", &DevExt->timings.getacl, 1);
+    print_op_stat("setacl", &DevExt->timings.setacl, 1);
+    print_op_stat("read", &DevExt->timings.read, 1);
+    print_op_stat("write", &DevExt->timings.write, 1);
+    print_op_stat("lock", &DevExt->timings.lock, 1);
+    print_op_stat("unlock", &DevExt->timings.unlock, 1);
 #endif
 #ifdef DEBUG_MOUNT
     DbgEx();
@@ -266,6 +269,7 @@ NTSTATUS map_mount_errors(
 }
 
 NTSTATUS nfs41_mount(
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
     PNFS41_MOUNT_CONFIG config,
     DWORD sec_flavor,
     PHANDLE session,
@@ -280,8 +284,10 @@ NTSTATUS nfs41_mount(
     DbgP("Server Name '%wZ' Mount Point '%wZ' SecFlavor %d\n",
         &config->SrvName, &config->MntPt, sec_flavor);
 #endif
-    status = nfs41_UpcallCreate(NFS41_SYSOP_MOUNT, NULL, *session,
-        INVALID_HANDLE_VALUE, *version, &config->MntPt, &entry);
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_MOUNT, NULL, *session,
+        INVALID_HANDLE_VALUE, *version, &config->MntPt,
+        &entry);
     if (status) goto out;
 
     entry->u.Mount.srv_name = &config->SrvName;
@@ -298,7 +304,7 @@ NTSTATUS nfs41_mount(
     entry->u.Mount.sec_flavor = sec_flavor;
     entry->u.Mount.FsAttrs = FsAttrs;
 
-    status = nfs41_UpcallWaitForReply(entry, config->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, config->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1204,7 +1210,8 @@ NTSTATUS nfs41_CreateVNetRoot(
     }
 
     /* send the mount upcall */
-    status = nfs41_mount(Config, pVNetRootContext->sec_flavor,
+    status = nfs41_mount(
+        NFS41GetDeviceExtensionFromRxContext(RxContext), Config, pVNetRootContext->sec_flavor,
         &pVNetRootContext->session, &nfs41d_version,
         &pVNetRootContext->FsAttrs);
     if (status != STATUS_SUCCESS) {
@@ -1550,7 +1557,8 @@ NTSTATUS nfs41_FinalizeVNetRoot(
              */
 
             if (mount->session != INVALID_HANDLE_VALUE) {
-                status = nfs41_unmount(mount->session,
+                status = nfs41_unmount(
+                    NFS41GetDeviceExtension(pNetRoot->pSrvCall->RxDeviceObject), mount->session,
                     pNetRootContext->nfs41d_version, UPCALL_TIMEOUT_DEFAULT);
                 if (status) {
                     print_error("nfs41_FinalizeVNetRoot: "

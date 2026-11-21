@@ -241,6 +241,8 @@ NTSTATUS check_nfs41_getacl_args(
 NTSTATUS nfs41_QuerySecurityInformation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_NOT_SUPPORTED;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -307,8 +309,9 @@ NTSTATUS nfs41_QuerySecurityInformation(
                         nfs41_fcb->aclcache.data_len;
                 RxContext->IoStatusBlock.Status = status = STATUS_SUCCESS;
 #ifdef ENABLE_TIMINGS
-                InterlockedIncrement(&getacl.sops);
-                InterlockedAdd64(&getacl.size, nfs41_fcb->aclcache.data_len);
+                InterlockedIncrement(&DevExt->timings.getacl.sops);
+                InterlockedAdd64(&DevExt->timings.getacl.size,
+                    nfs41_fcb->aclcache.data_len);
 #endif
 
 #ifdef DEBUG_ACL_QUERY
@@ -340,7 +343,8 @@ NTSTATUS nfs41_QuerySecurityInformation(
         DbgP("nfs41_QuerySecurityInformation: cached ACL info invalidated\n");
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_ACL_QUERY, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_ACL_QUERY, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
         pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
     if (status) goto out;
@@ -351,7 +355,7 @@ NTSTATUS nfs41_QuerySecurityInformation(
      */
     entry->u.Acl.buf_len = querysecuritylength;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -399,8 +403,9 @@ NTSTATUS nfs41_QuerySecurityInformation(
         RxContext->IoStatusBlock.Status = status = STATUS_SUCCESS;
 
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&getacl.sops);
-        InterlockedAdd64(&getacl.size, entry->u.Acl.buf_len);
+        InterlockedIncrement(&DevExt->timings.getacl.sops);
+        InterlockedAdd64(&DevExt->timings.getacl.size,
+            entry->u.Acl.buf_len);
 #endif
     } else {
         status = map_query_acl_error(entry->status);
@@ -423,12 +428,15 @@ out:
     t2 = KeQueryPerformanceCounter(NULL);
     /* only count getacl that we made an upcall for */
     if (status == STATUS_BUFFER_OVERFLOW) {
-        InterlockedIncrement(&getacl.tops);
-        InterlockedAdd64(&getacl.ticks, t2.QuadPart - t1.QuadPart);
+        InterlockedIncrement(&DevExt->timings.getacl.tops);
+        InterlockedAdd64(&DevExt->timings.getacl.ticks,
+            (t2.QuadPart - t1.QuadPart));
     }
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_QuerySecurityInformation: delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, getacl.tops, getacl.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.getacl.tops,
+        DevExt->timings.getacl.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();
@@ -458,6 +466,8 @@ out:
 NTSTATUS nfs41_SetSecurityInformation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_NOT_SUPPORTED;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -504,17 +514,19 @@ NTSTATUS nfs41_SetSecurityInformation(
         }
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_ACL_SET, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_ACL_SET, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.Acl.query_secinfo = secinfo;
     entry->u.Acl.buf = sec_desc;
     entry->u.Acl.buf_len = RtlLengthSecurityDescriptor(sec_desc);
 #ifdef ENABLE_TIMINGS
-    InterlockedIncrement(&setacl.sops);
-    InterlockedAdd64(&setacl.size, entry->u.Acl.buf_len);
+    InterlockedIncrement(&DevExt->timings.setacl.sops);
+    InterlockedAdd64(&DevExt->timings.setacl.size, entry->u.Acl.buf_len);
 #endif
 
     /*
@@ -532,7 +544,7 @@ NTSTATUS nfs41_SetSecurityInformation(
     }
     ExReleaseFastMutexUnsafe(&nfs41_fcb->aclcache.lock);
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -555,11 +567,13 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&setacl.tops);
-    InterlockedAdd64(&setacl.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.setacl.tops);
+    InterlockedAdd64(&DevExt->timings.setacl.ticks, t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_SetSecurityInformation delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, setacl.tops, setacl.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.setacl.tops,
+        DevExt->timings.setacl.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

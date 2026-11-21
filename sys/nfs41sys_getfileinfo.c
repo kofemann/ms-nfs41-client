@@ -160,6 +160,8 @@ NTSTATUS map_queryfile_error(
 NTSTATUS nfs41_QueryFileInformation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_OBJECT_NAME_NOT_FOUND;
     FILE_INFORMATION_CLASS InfoClass = RxContext->Info.FileInformationClass;
     nfs41_updowncall_entry *entry = NULL;
@@ -368,9 +370,11 @@ NTSTATUS nfs41_QueryFileInformation(
         goto out;
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FILE_QUERY, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FILE_QUERY, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) {
         print_error("nfs41_QueryFileInformation: "
             "nfs41_UpcallCreate() failed, status=0x%lx\n",
@@ -382,7 +386,7 @@ NTSTATUS nfs41_QueryFileInformation(
     entry->u.QueryFile.buf = RxContext->Info.Buffer;
     entry->u.QueryFile.buf_len = RxContext->Info.LengthRemaining;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -416,8 +420,9 @@ NTSTATUS nfs41_QueryFileInformation(
 #endif
         BOOLEAN DeletePending = FALSE;
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&getattr.sops);
-        InterlockedAdd64(&getattr.size, entry->u.QueryFile.buf_len);
+        InterlockedIncrement(&DevExt->timings.getattr.sops);
+        InterlockedAdd64(&DevExt->timings.getattr.size,
+            entry->u.QueryFile.buf_len);
 #endif
         RxContext->Info.LengthRemaining -= entry->u.QueryFile.buf_len;
         status = STATUS_SUCCESS;
@@ -498,11 +503,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&getattr.tops);
-    InterlockedAdd64(&getattr.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.getattr.tops);
+    InterlockedAdd64(&DevExt->timings.getattr.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_QueryFileInformation delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, getattr.tops, getattr.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.getattr.tops,
+        DevExt->timings.getattr.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

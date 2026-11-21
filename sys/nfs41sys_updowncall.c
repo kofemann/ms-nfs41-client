@@ -71,12 +71,13 @@
 
 
 static
-nfs41_updowncall_entry *nfs41_upcall_allocate_updowncall_entry(void)
+nfs41_updowncall_entry *nfs41_upcall_allocate_updowncall_entry(
+    PNFS41_DEVICE_EXTENSION restrict DevExt)
 {
     nfs41_updowncall_entry *e;
 #ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
     e = ExAllocateFromLookasideListEx(
-        &updowncall_entry_upcall_lookasidelist);
+        &DevExt->upcall_lookasidelist);
 
 #ifdef LOOKASIDELISTS_STATS
     volatile static long cnt = 0;
@@ -98,8 +99,10 @@ static
 void nfs41_upcall_free_updowncall_entry(nfs41_updowncall_entry *entry)
 {
 #ifdef USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM
-    ExFreeToLookasideListEx(&updowncall_entry_upcall_lookasidelist,
-        entry);
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtension(nfs41_dev);
+
+    ExFreeToLookasideListEx(&DevExt->upcall_lookasidelist, entry);
 #else
     RxFreePool(entry);
 #endif /* USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM */
@@ -348,6 +351,7 @@ out:
 }
 
 NTSTATUS nfs41_UpcallCreate(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN nfs41_opcodes opcode,
     IN PSECURITY_CLIENT_CONTEXT clnt_sec_ctx,
     IN HANDLE session,
@@ -361,14 +365,14 @@ NTSTATUS nfs41_UpcallCreate(
     SECURITY_SUBJECT_CONTEXT sec_ctx;
     SECURITY_QUALITY_OF_SERVICE sec_qos;
 
-    entry = nfs41_upcall_allocate_updowncall_entry();
+    entry = nfs41_upcall_allocate_updowncall_entry(DevExt);
     if (entry == NULL) {
         status = STATUS_INSUFFICIENT_RESOURCES;
         goto out;
     }
 
     RtlZeroMemory(entry, sizeof(nfs41_updowncall_entry));
-    entry->kxid = InterlockedIncrement64(&kxid);
+    entry->kxid = InterlockedIncrement64(&DevExt->kxid);
     entry->opcode = opcode;
     entry->state = NFS41_WAITING_FOR_UPCALL;
     entry->session = session;
@@ -478,6 +482,7 @@ void nfs41_UpcallDestroy(nfs41_updowncall_entry *entry)
 
 
 NTSTATUS nfs41_UpcallWaitForReply(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN nfs41_updowncall_entry *entry,
     IN LONGLONG secs)
 {
@@ -491,8 +496,8 @@ NTSTATUS nfs41_UpcallWaitForReply(
      */
     entry->timeout_secs = (LONG)secs;
 
-    nfs41_AddEntry(upcalllist.lock, upcalllist, entry);
-    (void)KeSetEvent(&upcallEvent, IO_NFS41FS_INCREMENT, FALSE);
+    nfs41_AddEntry(DevExt->upcalllist.lock, DevExt->upcalllist, entry);
+    (void)KeSetEvent(&DevExt->upcallEvent, IO_NFS41FS_INCREMENT, FALSE);
 
     if (entry->async_op)
         goto out;
@@ -583,7 +588,7 @@ retry_wait:
         ExReleaseFastMutexUnsafe(&entry->lock);
         goto out;
     }
-    nfs41_RemoveEntry(downcalllist.lock, entry);
+    nfs41_RemoveEntry(DevExt->downcalllist.lock, entry);
 
 out:
     FsRtlExitFileSystem();
@@ -597,6 +602,8 @@ out:
 NTSTATUS nfs41_upcall(
     IN PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
     ULONG len = 0;
     PLIST_ENTRY pEntry = NULL;
@@ -604,14 +611,15 @@ NTSTATUS nfs41_upcall(
     FsRtlEnterFileSystem();
 
 process_upcall:
-    nfs41_RemoveFirst(upcalllist.lock, upcalllist, pEntry);
+    nfs41_RemoveFirst(DevExt->upcalllist.lock, DevExt->upcalllist, pEntry);
     if (pEntry) {
         nfs41_updowncall_entry *entry;
 
         entry = (nfs41_updowncall_entry *)CONTAINING_RECORD(pEntry,
                     nfs41_updowncall_entry, next);
         ExAcquireFastMutexUnsafe(&entry->lock);
-        nfs41_AddEntry(downcalllist.lock, downcalllist, entry);
+        nfs41_AddEntry(DevExt->downcalllist.lock,
+            DevExt->downcalllist, entry);
         status = handle_upcall(RxContext, entry, &len);
         if (status == STATUS_SUCCESS &&
                 entry->state == NFS41_WAITING_FOR_UPCALL)
@@ -625,8 +633,8 @@ process_upcall:
             RxContext->InformationToReturn = len;
     }
     else {
-        status = KeWaitForSingleObject(&upcallEvent, Executive, UserMode, TRUE,
-            (PLARGE_INTEGER) NULL);
+        status = KeWaitForSingleObject(&DevExt->upcallEvent,
+            Executive, UserMode, TRUE, (PLARGE_INTEGER)NULL);
         print_wait_status(0, "[upcall]", status, NULL, NULL, 0);
         switch (status) {
             case STATUS_SUCCESS:
@@ -654,6 +662,8 @@ out:
 NTSTATUS nfs41_downcall(
     IN PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
     PLOWIO_CONTEXT LowIoContext = &RxContext->LowIoContext;
     ULONG inbuf_len = LowIoContext->ParamsFor.IoCtl.InputBufferLength;
@@ -674,8 +684,8 @@ NTSTATUS nfs41_downcall(
 
     unmarshal_nfs41_header(&header_tmp, &inbuf);
 
-    ExAcquireFastMutexUnsafe(&downcalllist.lock);
-    pEntry = &downcalllist.head;
+    ExAcquireFastMutexUnsafe(&DevExt->downcalllist.lock);
+    pEntry = &DevExt->downcalllist.head;
     pEntry = pEntry->Flink;
     while (pEntry != NULL) {
         cur = (nfs41_updowncall_entry *)CONTAINING_RECORD(pEntry,
@@ -684,7 +694,7 @@ NTSTATUS nfs41_downcall(
             found = true;
             break;
         }
-        if (pEntry->Flink == &downcalllist.head)
+        if (pEntry->Flink == &DevExt->downcalllist.head)
             break;
         pEntry = pEntry->Flink;
     }
@@ -693,7 +703,7 @@ NTSTATUS nfs41_downcall(
         ExAcquireFastMutexUnsafe(&cur->lock);
     }
 
-    ExReleaseFastMutexUnsafe(&downcalllist.lock);
+    ExReleaseFastMutexUnsafe(&DevExt->downcalllist.lock);
     SeStopImpersonatingClient();
     if (!found) {
         print_error("nfs41_downcall: Did not find kxid=%lld entry\n",
@@ -775,7 +785,7 @@ NTSTATUS nfs41_downcall(
 #endif /* NFS41_DRIVER_MARK_OVERWRITTEN_LINKRENAME_DST_PATH_SRVOPEN_AS_STALE */
         }
         ExReleaseFastMutexUnsafe(&cur->lock);
-        nfs41_RemoveEntry(downcalllist.lock, cur);
+        nfs41_RemoveEntry(DevExt->downcalllist.lock, cur);
         nfs41_UpcallDestroy(cur);
         status = STATUS_UNSUCCESSFUL;
         goto out_free;
@@ -901,7 +911,7 @@ NTSTATUS nfs41_downcall(
                         map_readwrite_errors(cur->status);
                     cur->u.ReadWrite.rxcontext->InformationToReturn = 0;
                 }
-                nfs41_RemoveEntry(downcalllist.lock, cur);
+                nfs41_RemoveEntry(DevExt->downcalllist.lock, cur);
                 RxLowIoCompletion(cur->u.ReadWrite.rxcontext);
                 nfs41_UpcallDestroy(cur);
                 break;
@@ -924,6 +934,8 @@ out_free:
 NTSTATUS nfs41_delaykxid(
     IN PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
     PLOWIO_CONTEXT LowIoContext = &RxContext->LowIoContext;
     ULONG inbuf_len = LowIoContext->ParamsFor.IoCtl.InputBufferLength;
@@ -965,8 +977,8 @@ NTSTATUS nfs41_delaykxid(
         status = STATUS_BUFFER_OVERFLOW;
     }
 
-    ExAcquireFastMutexUnsafe(&downcalllist.lock);
-    pEntry = &downcalllist.head;
+    ExAcquireFastMutexUnsafe(&DevExt->downcalllist.lock);
+    pEntry = &DevExt->downcalllist.head;
     pEntry = pEntry->Flink;
     while (pEntry != NULL) {
         cur = (nfs41_updowncall_entry *)CONTAINING_RECORD(pEntry,
@@ -975,7 +987,7 @@ NTSTATUS nfs41_delaykxid(
             found = true;
             break;
         }
-        if (pEntry->Flink == &downcalllist.head)
+        if (pEntry->Flink == &DevExt->downcalllist.head)
             break;
         pEntry = pEntry->Flink;
     }
@@ -984,7 +996,7 @@ NTSTATUS nfs41_delaykxid(
         ExAcquireFastMutexUnsafe(&cur->lock);
     }
 
-    ExReleaseFastMutexUnsafe(&downcalllist.lock);
+    ExReleaseFastMutexUnsafe(&DevExt->downcalllist.lock);
 
     if (!found) {
         print_error("nfs41_delaykxid: Did not find kxid=%lld entry\n",

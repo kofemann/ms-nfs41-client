@@ -234,6 +234,8 @@ static NTSTATUS check_nfs41_read_args(
 NTSTATUS nfs41_Read(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
     nfs41_updowncall_entry *entry = NULL;
     BOOLEAN async = FALSE;
@@ -259,9 +261,11 @@ NTSTATUS nfs41_Read(
     status = check_nfs41_read_args(RxContext);
     if (status) goto out;
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_READ, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_READ, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.ReadWrite.MdlAddress = LowIoContext->ParamsFor.ReadWrite.Buffer;
@@ -276,7 +280,7 @@ NTSTATUS nfs41_Read(
     /* Add extra timeout depending on buffer size */
     io_delay = pVNetRootContext->timeout +
         EXTRA_TIMEOUT_PER_BYTE(entry->u.ReadWrite.buf_len);
-    status = nfs41_UpcallWaitForReply(entry, io_delay);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, io_delay);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -294,8 +298,8 @@ NTSTATUS nfs41_Read(
 
     if (entry->status == NO_ERROR) {
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&read.sops);
-        InterlockedAdd64(&read.size, entry->u.ReadWrite.len);
+        InterlockedIncrement(&DevExt->timings.read.sops);
+        InterlockedAdd64(&DevExt->timings.read.size, entry->u.ReadWrite.len);
 #endif
         status = RxContext->CurrentIrp->IoStatus.Status = STATUS_SUCCESS;
         RxContext->IoStatusBlock.Information = entry->u.ReadWrite.buf_len;
@@ -310,11 +314,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&read.tops);
-    InterlockedAdd64(&read.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.read.tops);
+    InterlockedAdd64(&DevExt->timings.read.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
-    DbgP("nfs41_Read delta = %d op=%d sum=%d\n", t2.QuadPart - t1.QuadPart,
-        read.tops, read.ticks);
+    DbgP("nfs41_Read delta = %d op=%d sum=%d\n",
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.read.tops,
+        DevExt->timings.read.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();
@@ -350,6 +357,8 @@ out:
 NTSTATUS nfs41_Write(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
     nfs41_updowncall_entry *entry = NULL;
     BOOLEAN async = FALSE;
@@ -376,9 +385,11 @@ NTSTATUS nfs41_Write(
     status = check_nfs41_write_args(RxContext);
     if (status) goto out;
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_WRITE, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_WRITE, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.ReadWrite.MdlAddress = LowIoContext->ParamsFor.ReadWrite.Buffer;
@@ -394,7 +405,7 @@ NTSTATUS nfs41_Write(
     /* Add extra timeout depending on buffer size */
     io_delay = pVNetRootContext->timeout +
         EXTRA_TIMEOUT_PER_BYTE(entry->u.ReadWrite.buf_len);
-    status = nfs41_UpcallWaitForReply(entry, io_delay);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, io_delay);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -413,8 +424,8 @@ NTSTATUS nfs41_Write(
     if (entry->status == NO_ERROR) {
         //update cached file attributes
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&write.sops);
-        InterlockedAdd64(&write.size, entry->u.ReadWrite.len);
+        InterlockedIncrement(&DevExt->timings.write.sops);
+        InterlockedAdd64(&DevExt->timings.write.size, entry->u.ReadWrite.len);
 #endif
         status = RxContext->CurrentIrp->IoStatus.Status = STATUS_SUCCESS;
         RxContext->IoStatusBlock.Information = entry->u.ReadWrite.buf_len;
@@ -430,11 +441,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&write.tops);
-    InterlockedAdd64(&write.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.write.tops);
+    InterlockedAdd64(&DevExt->timings.write.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
-    DbgP("nfs41_Write delta = %d op=%d sum=%d\n", t2.QuadPart - t1.QuadPart,
-        write.tops, write.ticks);
+    DbgP("nfs41_Write delta = %d op=%d sum=%d\n",
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.write.tops,
+        DevExt->timings.write.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

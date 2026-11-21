@@ -207,6 +207,7 @@ static void print_nfs3_attrs(
 }
 
 static void file_time_to_nfs_time(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN const PLARGE_INTEGER file_time,
     OUT nfs3_attrs_timestruc_t *nfs_time)
 {
@@ -226,14 +227,15 @@ static void file_time_to_nfs_time(
      * while "old UNIX" timestamps count in seconds since 00:00:00 UTC
      * on 1 January 1970
      */
-    LARGE_INTEGER diff = unix_time_diff;
+    LARGE_INTEGER diff = DevExt->unix_time_diff;
     diff.QuadPart = file_time->QuadPart - diff.QuadPart;
     nfs_time->tv_sec  = (INT32)(diff.QuadPart / 10000000LL);
     nfs_time->tv_nsec = (UINT32)((diff.QuadPart % 10000000LL) * 100LL);
 }
 
 static void create_nfs3_attrs(
-    nfs3_attrs *attrs,
+    PNFS41_DEVICE_EXTENSION restrict DevExt,
+    nfs3_attrs *restrict attrs,
     PNFS41_FCB nfs41_fcb)
 {
     RtlZeroMemory(attrs, sizeof(nfs3_attrs));
@@ -264,9 +266,12 @@ static void create_nfs3_attrs(
      */
     attrs->fsid = nfs41_fcb->fsid_major ^ nfs41_fcb->fsid_minor;
     attrs->fileid = nfs41_fcb->fileid;
-    file_time_to_nfs_time(&nfs41_fcb->BasicInfo.LastAccessTime, &attrs->atime);
-    file_time_to_nfs_time(&nfs41_fcb->BasicInfo.LastWriteTime, &attrs->mtime);
-    file_time_to_nfs_time(&nfs41_fcb->BasicInfo.ChangeTime, &attrs->ctime);
+    file_time_to_nfs_time(DevExt,
+        &nfs41_fcb->BasicInfo.LastAccessTime, &attrs->atime);
+    file_time_to_nfs_time(DevExt,
+        &nfs41_fcb->BasicInfo.LastWriteTime, &attrs->mtime);
+    file_time_to_nfs_time(DevExt,
+        &nfs41_fcb->BasicInfo.ChangeTime, &attrs->ctime);
 }
 
 
@@ -343,6 +348,8 @@ out:
 NTSTATUS nfs41_SetEaInformation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_EAS_NOT_SUPPORTED;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PFILE_FULL_EA_INFORMATION eainfo =
@@ -371,9 +378,11 @@ NTSTATUS nfs41_SetEaInformation(
     status = check_nfs41_setea_args(RxContext);
     if (status) goto out;
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_EA_SET, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_EA_SET, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     if (AnsiStrEq(&NfsV3Attributes, eainfo->EaName, eainfo->EaNameLength)) {
@@ -398,7 +407,7 @@ NTSTATUS nfs41_SetEaInformation(
     entry->u.SetEa.buf = eainfo;
     entry->u.SetEa.buf_len = buflen;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -406,8 +415,9 @@ NTSTATUS nfs41_SetEaInformation(
     }
 #ifdef ENABLE_TIMINGS
     if (entry->status == STATUS_SUCCESS) {
-        InterlockedIncrement(&setexattr.sops);
-        InterlockedAdd64(&setexattr.size, entry->u.SetEa.buf_len);
+        InterlockedIncrement(&DevExt->timings.setexattr.sops);
+        InterlockedAdd64(&DevExt->timings.setexattr.size,
+            entry->u.SetEa.buf_len);
     }
 #endif
     status = map_setea_error(entry->status);
@@ -421,11 +431,13 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&setexattr.tops);
-    InterlockedAdd64(&setexattr.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.setexattr.tops);
+    InterlockedAdd64(&DevExt->timings.setexattr.ticks, t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_SetEaInformation delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, setexattr.tops, setexattr.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.setexattr.tops,
+        DevExt->timings.setexattr.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();
@@ -491,7 +503,8 @@ NTSTATUS QueryCygwinEA(
             goto out;
         }
 
-        create_nfs3_attrs(&attrs, NFS41GetFcbExtension(RxContext->pFcb));
+        create_nfs3_attrs(
+            NFS41GetDeviceExtensionFromRxContext(RxContext), &attrs, NFS41GetFcbExtension(RxContext->pFcb));
 #ifdef DEBUG_EA_QUERY
         print_nfs3_attrs(&attrs);
 #endif
@@ -535,6 +548,8 @@ out:
 NTSTATUS nfs41_QueryEaInformation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_EAS_NOT_SUPPORTED;
     nfs41_updowncall_entry *entry = NULL;
     PFILE_GET_EA_INFORMATION query = (PFILE_GET_EA_INFORMATION)
@@ -567,9 +582,11 @@ NTSTATUS nfs41_QueryEaInformation(
     if (status != STATUS_NONEXISTENT_EA_ENTRY)
         goto out;
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_EA_GET, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_EA_GET, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.QueryEa.buf_len = buflen;
@@ -582,7 +599,7 @@ NTSTATUS nfs41_QueryEaInformation(
     entry->u.QueryEa.RestartScan = RxContext->QueryEa.RestartScan;
     entry->u.QueryEa.ReturnSingleEntry = RxContext->QueryEa.ReturnSingleEntry;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -603,8 +620,9 @@ NTSTATUS nfs41_QueryEaInformation(
         }
         RxContext->InformationToReturn = entry->u.QueryEa.buf_len;
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&getexattr.sops);
-        InterlockedAdd64(&getexattr.size, entry->u.QueryEa.buf_len);
+        InterlockedIncrement(&DevExt->timings.getexattr.sops);
+        InterlockedAdd64(&DevExt->timings.getexattr.size,
+            entry->u.QueryEa.buf_len);
 #endif
     } else {
         status = map_setea_error(entry->status);
@@ -615,11 +633,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&getexattr.tops);
-    InterlockedAdd64(&getexattr.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.getexattr.tops);
+    InterlockedAdd64(&DevExt->timings.getexattr.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_QueryEaInformation delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, getexattr.tops, getexattr.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.getexattr.tops,
+        DevExt->timings.getexattr.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

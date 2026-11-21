@@ -300,6 +300,8 @@ bool rangelock_hack_skiplock(
 NTSTATUS nfs41_Lock(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
     nfs41_updowncall_entry *entry = NULL;
     PLOWIO_CONTEXT LowIoContext = &RxContext->LowIoContext;
@@ -337,7 +339,8 @@ NTSTATUS nfs41_Lock(
     }
 #endif /* NFS41_DRIVER_HACK_LOCKING_STORAGE32_RANGELOCK_PROBING */
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_LOCK, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_LOCK, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
         pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
     if (status) goto out;
@@ -347,7 +350,7 @@ NTSTATUS nfs41_Lock(
     entry->u.Lock.exclusive = BooleanFlagOn(flags, SL_EXCLUSIVE_LOCK);
     entry->u.Lock.blocking = !BooleanFlagOn(flags, SL_FAIL_IMMEDIATELY);
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -363,11 +366,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&lock.tops);
-    InterlockedAdd64(&lock.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.lock.tops);
+    InterlockedAdd64(&DevExt->timings.lock.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
-    DbgP("nfs41_Lock delta = %d op=%d sum=%d\n", t2.QuadPart - t1.QuadPart,
-        lock.tops, lock.ticks);
+    DbgP("nfs41_Lock delta = %d op=%d sum=%d\n",
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.lock.tops,
+        DevExt->timings.lock.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();
@@ -418,6 +424,8 @@ __inline ULONG unlock_list_count(
 NTSTATUS nfs41_Unlock(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
     nfs41_updowncall_entry *entry = NULL;
     PLOWIO_CONTEXT LowIoContext  = &RxContext->LowIoContext;
@@ -460,7 +468,8 @@ NTSTATUS nfs41_Unlock(
     }
 #endif /* NFS41_DRIVER_HACK_LOCKING_STORAGE32_RANGELOCK_PROBING */
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_UNLOCK, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_UNLOCK, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
         pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
     if (status) goto out;
@@ -484,7 +493,7 @@ NTSTATUS nfs41_Unlock(
         entry->u.Unlock.locks.Next = NULL;
     }
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -499,11 +508,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&unlock.tops);
-    InterlockedAdd64(&unlock.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&unDevExt->timings.lock.tops);
+    InterlockedAdd64(&unDevExt->timings.lock.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
-    DbgP("nfs41_Unlock delta = %d op=%d sum=%d\n", t2.QuadPart - t1.QuadPart,
-        unlock.tops, unlock.ticks);
+    DbgP("nfs41_Unlock delta = %d op=%d sum=%d\n",
+        t2.QuadPart - t1.QuadPart,
+        unDevExt->timings.lock.tops,
+        unDevExt->timings.lock.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

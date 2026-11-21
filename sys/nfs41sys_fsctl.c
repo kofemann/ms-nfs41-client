@@ -125,6 +125,8 @@ static
 NTSTATUS nfs41_QueryAllocatedRanges(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -172,7 +174,8 @@ NTSTATUS nfs41_QueryAllocatedRanges(
         goto out;
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_QUERYALLOCATEDRANGES,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_QUERYALLOCATEDRANGES,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -216,7 +219,7 @@ NTSTATUS nfs41_QueryAllocatedRanges(
         goto out;
     }
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -462,6 +465,8 @@ static
 NTSTATUS nfs41_SetZeroData(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -529,7 +534,8 @@ NTSTATUS nfs41_SetZeroData(
         goto out;
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_SET_ZERO_DATA,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_SET_ZERO_DATA,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -542,7 +548,7 @@ NTSTATUS nfs41_SetZeroData(
 
     entry->u.SetZeroData.setzerodata = *setzerodatabuffer;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -664,6 +670,8 @@ static
 NTSTATUS nfs41_DuplicateData(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -845,7 +853,8 @@ NTSTATUS nfs41_DuplicateData(
         RxContext->pRelevantSrvOpen->pAlreadyPrefixedName);
     (void)RxPurgeFcbInSystemCache((PFCB)RxContext->pFcb, NULL, 0L, TRUE, TRUE);
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_DUPLICATE_DATA,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_DUPLICATE_DATA,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -865,7 +874,7 @@ NTSTATUS nfs41_DuplicateData(
     io_delay = pVNetRootContext->timeout +
         EXTRA_TIMEOUT_PER_BYTE(entry->u.DuplicateData.bytecount);
 
-    status = nfs41_UpcallWaitForReply(entry, io_delay);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, io_delay);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1069,22 +1078,23 @@ typedef struct _offloadcontext_entry
 
 
 void nfs41_remove_offloadcontext_for_srvopen(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN PMRX_SRV_OPEN pSrvopen)
 {
     PLIST_ENTRY pEntry;
     offloadcontext_entry *cur, *found = NULL;
 
-    ExAcquireFastMutexUnsafe(&offloadcontextlist.lock);
+    ExAcquireFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
 
-    pEntry = offloadcontextlist.head.Flink;
-    while (!IsListEmpty(&offloadcontextlist.head)) {
+    pEntry = DevExt->offloadcontextlist.head.Flink;
+    while (!IsListEmpty(&DevExt->offloadcontextlist.head)) {
         cur = (offloadcontext_entry *)CONTAINING_RECORD(pEntry,
             offloadcontext_entry, next);
         if (cur->src_srvopen == pSrvopen) {
             found = cur;
             break;
         }
-        if (pEntry->Flink == &offloadcontextlist.head) {
+        if (pEntry->Flink == &DevExt->offloadcontextlist.head) {
             break;
         }
         pEntry = pEntry->Flink;
@@ -1113,27 +1123,28 @@ void nfs41_remove_offloadcontext_for_srvopen(
 #endif /* DEBUG_FSCTL_OFFLOAD_READWRITE */
     }
 
-    ExReleaseFastMutexUnsafe(&offloadcontextlist.lock);
+    ExReleaseFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
 }
 
 static
 offloadcontext_entry *nfs41_find_offloadcontext_acquireshared(
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN offloadcontext_entry *unvalidated_oce)
 {
     PLIST_ENTRY pEntry;
     offloadcontext_entry *cur, *found = NULL;
 
-    ExAcquireFastMutexUnsafe(&offloadcontextlist.lock);
+    ExAcquireFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
 
-    pEntry = offloadcontextlist.head.Flink;
-    while (!IsListEmpty(&offloadcontextlist.head)) {
+    pEntry = DevExt->offloadcontextlist.head.Flink;
+    while (!IsListEmpty(&DevExt->offloadcontextlist.head)) {
         cur = (offloadcontext_entry *)CONTAINING_RECORD(pEntry,
             offloadcontext_entry, next);
         if (cur == unvalidated_oce) {
             found = cur;
             break;
         }
-        if (pEntry->Flink == &offloadcontextlist.head) {
+        if (pEntry->Flink == &DevExt->offloadcontextlist.head) {
             break;
         }
         pEntry = pEntry->Flink;
@@ -1147,14 +1158,14 @@ offloadcontext_entry *nfs41_find_offloadcontext_acquireshared(
 #endif /* DEBUG_FSCTL_OFFLOAD_READWRITE */
 
         (void)ExAcquireSharedStarveExclusive(&found->resource, TRUE);
-        ExReleaseFastMutexUnsafe(&offloadcontextlist.lock);
+        ExReleaseFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
         return found;
     }
     else {
         DbgP("nfs41_find_offloadcontext_acquireshared(unvalidated_oce=0x%p): "
             "Nothing found.\n",
             unvalidated_oce);
-        ExReleaseFastMutexUnsafe(&offloadcontextlist.lock);
+        ExReleaseFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
         return NULL;
     }
 }
@@ -1163,6 +1174,8 @@ static
 NTSTATUS nfs41_OffloadRead(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     __notnull const XXCTL_LOWIO_COMPONENT *FsCtl =
         &RxContext->LowIoContext.ParamsFor.FsCtl;
@@ -1245,8 +1258,8 @@ NTSTATUS nfs41_OffloadRead(
     oro->TransferLength = ori->CopyLength;
     (void)UPDOWNCALL_MEMCPY(&oro->Token[0], &oce->token, sizeof(oce->token));
 
-    nfs41_AddEntry(offloadcontextlist.lock,
-        offloadcontextlist, oce);
+    nfs41_AddEntry(DevExt->offloadcontextlist.lock,
+        DevExt->offloadcontextlist, oce);
 
     RxContext->CurrentIrp->IoStatus.Status = status = STATUS_SUCCESS;
     RxContext->InformationToReturn = sizeof(FSCTL_OFFLOAD_READ_OUTPUT);
@@ -1289,6 +1302,8 @@ static
 NTSTATUS nfs41_OffloadWrite(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -1360,7 +1375,8 @@ NTSTATUS nfs41_OffloadWrite(
      * ... and validate it (and take a shared lock if validation was
      * successful, so nobody can delete the context while we use it)!
      */
-    src_oce = nfs41_find_offloadcontext_acquireshared(unvalidated_src_oce);
+    src_oce = nfs41_find_offloadcontext_acquireshared(DevExt,
+        unvalidated_src_oce);
     if (src_oce == NULL) {
         DbgP("nfs41_OffloadWrite: "
             "nfs41_find_offloadcontext_acquireshared() failed\n");
@@ -1447,7 +1463,8 @@ NTSTATUS nfs41_OffloadWrite(
         RxContext->pRelevantSrvOpen->pAlreadyPrefixedName);
     (void)RxPurgeFcbInSystemCache((PFCB)RxContext->pFcb, NULL, 0L, TRUE, TRUE);
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_OFFLOAD_DATACOPY,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_OFFLOAD_DATACOPY,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -1467,7 +1484,7 @@ NTSTATUS nfs41_OffloadWrite(
     io_delay = pVNetRootContext->timeout +
         EXTRA_TIMEOUT_PER_BYTE(entry->u.DuplicateData.bytecount);
 
-    status = nfs41_UpcallWaitForReply(entry, io_delay);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, io_delay);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1552,6 +1569,8 @@ static
 NTSTATUS nfs41_QueryIdmapInfo(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -1580,7 +1599,8 @@ NTSTATUS nfs41_QueryIdmapInfo(
         goto out;
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_QUERY_IDMAP_INFO,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_QUERY_IDMAP_INFO,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -1624,7 +1644,7 @@ NTSTATUS nfs41_QueryIdmapInfo(
         goto out;
     }
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1836,6 +1856,8 @@ static
 NTSTATUS nfs41_QueryDelegationInfo(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status;
     nfs41_updowncall_entry *entry = NULL;
     PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -1856,7 +1878,7 @@ NTSTATUS nfs41_QueryDelegationInfo(
     if (status)
         goto out;
 
-    status = nfs41_UpcallCreate(
+    status = nfs41_UpcallCreate(DevExt,
         NFS41_SYSOP_FSCTL_QUERY_DELEGATION_INFO,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
@@ -1867,7 +1889,7 @@ NTSTATUS nfs41_QueryDelegationInfo(
     if (status)
         goto out;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* |nfs41_downcall()| owns an abandoned entry */
         entry = NULL;
@@ -1929,6 +1951,8 @@ NTSTATUS unmarshal_nfs41_querydelegationinfo(
 static NTSTATUS nfs41_RequestDelegation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status;
     nfs41_updowncall_entry *entry = NULL;
     PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -1962,7 +1986,8 @@ static NTSTATUS nfs41_RequestDelegation(
     }
     output = (PFILE_NFS41_REQUEST_DELEGATION_RESULT)FsCtl->pOutputBuffer;
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_REQUEST_DELEGATION,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_REQUEST_DELEGATION,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -1977,7 +2002,7 @@ static NTSTATUS nfs41_RequestDelegation(
         (*input == NFS41_OPEN_DELEGATE_READ) ?
         OPEN4_SHARE_ACCESS_WANT_READ_DELEG : OPEN4_SHARE_ACCESS_WANT_WRITE_DELEG;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -2006,6 +2031,8 @@ out:
 static NTSTATUS nfs41_ReturnDelegation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status;
     nfs41_updowncall_entry *entry = NULL;
     PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -2022,7 +2049,8 @@ static NTSTATUS nfs41_ReturnDelegation(
     if (FsCtl->InputBufferLength != 0)
         return STATUS_INVALID_PARAMETER;
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_FSCTL_RETURN_DELEGATION,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_FSCTL_RETURN_DELEGATION,
         &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state,
@@ -2034,7 +2062,7 @@ static NTSTATUS nfs41_ReturnDelegation(
 
     nfs41_srvopen->want_deleg = OPEN4_SHARE_ACCESS_WANT_NO_DELEG;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;

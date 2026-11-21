@@ -288,6 +288,8 @@ out:
 NTSTATUS nfs41_QueryVolumeInformation(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_PARAMETER;
     nfs41_updowncall_entry *entry = NULL;
     ULONG RemainingLength = RxContext->Info.LengthRemaining, SizeUsed;
@@ -358,16 +360,18 @@ NTSTATUS nfs41_QueryVolumeInformation(
     }
 #endif /* NFS41_DRIVER_VOLUME_QUERY_CACHE */
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_VOLUME_QUERY, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_VOLUME_QUERY, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.Volume.query = InfoClass;
     entry->u.Volume.buf = RxContext->Info.Buffer;
     entry->u.Volume.buf_len = RxContext->Info.LengthRemaining;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -383,8 +387,8 @@ NTSTATUS nfs41_QueryVolumeInformation(
     }
     else if (entry->status == STATUS_SUCCESS) {
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&volume.sops);
-        InterlockedAdd64(&volume.size, entry->u.Volume.buf_len);
+        InterlockedIncrement(&DevExt->timings.volume.sops);
+        InterlockedAdd64(&DevExt->timings.volume.size, entry->u.Volume.buf_len);
 #endif
         RxContext->Info.LengthRemaining -= entry->u.Volume.buf_len;
 #ifdef NFS41_DRIVER_VOLUME_QUERY_CACHE
@@ -405,11 +409,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&volume.tops);
-    InterlockedAdd64(&volume.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.volume.tops);
+    InterlockedAdd64(&DevExt->timings.volume.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_QueryVolumeInformation delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, volume.tops, volume.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.volume.tops,
+        DevExt->timings.volume.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

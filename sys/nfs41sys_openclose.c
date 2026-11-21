@@ -784,6 +784,8 @@ void nfs41_set_fileobject_flags(
 NTSTATUS nfs41_Create(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
     nfs41_updowncall_entry *entry = NULL;
     PNT_CREATE_PARAMETERS params = &RxContext->Create.NtCreateParameters;
@@ -904,10 +906,12 @@ NTSTATUS nfs41_Create(
 #endif /* DEBUG_OPEN */
     nfs41_fobx = NFS41GetFobxExtension(RxContext->pFobx);
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_OPEN, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_OPEN, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, INVALID_HANDLE_VALUE,
         pNetRootContext->nfs41d_version,
-        SrvOpen->pAlreadyPrefixedName, &entry);
+        SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.Open.is_caseinsensitive_volume = TRISTATE_BOOL_NOT_SET;
@@ -946,7 +950,7 @@ NTSTATUS nfs41_Create(
             (entry->u.Open.access_mask & DELETE))
         entry->u.Open.copts |= FILE_OPEN_REPARSE_POINT;
     if (isDataAccess(params->DesiredAccess) || isOpen2Create(params->Disposition))
-        entry->u.Open.open_owner_id = InterlockedIncrement(&open_owner_id);
+        entry->u.Open.open_owner_id = InterlockedIncrement(&DevExt->open_owner_id);
     // if we are creating a file check if nfsv3attributes were passed in
     if (params->Disposition != FILE_OPEN && params->Disposition != FILE_OVERWRITE) {
         bool is_dir;
@@ -1032,7 +1036,7 @@ retry_on_link:
         entry->u.Open.EaMdl = NULL;
     }
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
 
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
@@ -1407,18 +1411,24 @@ out:
             (params->DesiredAccess & FILE_WRITE_DATA) ||
             (params->DesiredAccess & FILE_APPEND_DATA) ||
             (params->DesiredAccess & FILE_EXECUTE)) {
-        InterlockedIncrement(&open.tops);
-        InterlockedAdd64(&open.ticks, t2.QuadPart - t1.QuadPart);
+        InterlockedIncrement(&DevExt->timings.open.tops);
+        InterlockedAdd64(&DevExt->timings.open.ticks,
+            t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_Create open delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, open.tops, open.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.open.tops,
+        DevExt->timings.open.ticks);
 #endif
     } else {
-        InterlockedIncrement(&lookup.tops);
-        InterlockedAdd64(&lookup.ticks, t2.QuadPart - t1.QuadPart);
+        InterlockedIncrement(&DevExt->timings.lookup.tops);
+        InterlockedAdd64(&DevExt->timings.lookup.ticks,
+            t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_Create lookup delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, lookup.tops, lookup.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.lookup.tops,
+        DevExt->timings.lookup.ticks);
 #endif
     }
 #endif
@@ -1563,6 +1573,8 @@ NTSTATUS nfs41_CollapseOpen(
     IN OUT PRX_CONTEXT RxContext)
 {
 #ifdef NFS41_DRIVER_COLLAPSEOPEN
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status;
     nfs41_updowncall_entry *entry = NULL;
     PNT_CREATE_PARAMETERS params = &RxContext->Create.NtCreateParameters;
@@ -1606,17 +1618,19 @@ NTSTATUS nfs41_CollapseOpen(
         RxContext->pFobx);
 #endif /* DEBUG_OPEN */
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_COLLAPSE_OPEN,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_COLLAPSE_OPEN,
         &nfs41_srvopen->sec_ctx, pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state, pNetRootContext->nfs41d_version,
-        SrvOpen->pAlreadyPrefixedName, &entry);
+        SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status)
         goto out;
 
     entry->u.CollapseOpen.srv_open = SrvOpen;
     entry->u.CollapseOpen.fobx = RxContext->pFobx;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1704,6 +1718,8 @@ NTSTATUS
 nfs41_CleanupFobx(
     IN PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -1719,7 +1735,8 @@ nfs41_CleanupFobx(
         &RxContext->CurrentIrpSp->FileObject->FileName);
 #endif /* DEBUG_CLOSE */
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_CLEANUP_FOBX,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_CLEANUP_FOBX,
         &nfs41_srvopen->sec_ctx, pVNetRootContext->session,
         nfs41_srvopen->nfs41_open_state, pNetRootContext->nfs41d_version,
         SrvOpen->pAlreadyPrefixedName, &entry);
@@ -1729,7 +1746,7 @@ nfs41_CleanupFobx(
     entry->u.CleanupFobx.srv_open = SrvOpen;
     entry->u.CleanupFobx.fobx = Fobx;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1749,6 +1766,8 @@ out:
 NTSTATUS nfs41_CloseSrvOpen(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
     nfs41_updowncall_entry *entry = NULL;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -1777,9 +1796,10 @@ NTSTATUS nfs41_CloseSrvOpen(
      * which should be used if the file is getting closed, or using a
      * |STORAGE_OFFLOAD_TOKEN| for a file which is no longer open
      */
-    nfs41_remove_offloadcontext_for_srvopen(SrvOpen);
+    nfs41_remove_offloadcontext_for_srvopen(DevExt, SrvOpen);
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_CLOSE, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_CLOSE, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
         pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
     if (status) goto out;
@@ -1798,7 +1818,7 @@ NTSTATUS nfs41_CloseSrvOpen(
     if (!RxContext->pFcb->OpenCount)
         entry->u.Close.renamed = nfs41_fcb->Renamed;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -1819,11 +1839,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&close.tops);
-    InterlockedAdd64(&close.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.close.tops);
+    InterlockedAdd64(&DevExt->timings.close.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_CloseSrvOpen delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, close.tops, close.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.close.tops,
+        DevExt->timings.close.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

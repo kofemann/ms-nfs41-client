@@ -399,6 +399,8 @@ NTSTATUS nfs41_SetFileInformationImpl(
     IN OUT PRX_CONTEXT RxContext,
     nfs41_opcodes opcode)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_PARAMETER;
     nfs41_updowncall_entry *entry = NULL;
     FILE_INFORMATION_CLASS InfoClass = RxContext->Info.FileInformationClass;
@@ -518,9 +520,12 @@ NTSTATUS nfs41_SetFileInformationImpl(
         }
     }
 
-    status = nfs41_UpcallCreate(opcode, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        opcode,
+        &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.SetFile.InfoClass = InfoClass;
@@ -540,8 +545,9 @@ NTSTATUS nfs41_SetFileInformationImpl(
         entry->u.SetFile.buf_len = RxContext->Info.Length;
     }
 #ifdef ENABLE_TIMINGS
-    InterlockedIncrement(&setattr.sops);
-    InterlockedAdd64(&setattr.size, entry->u.SetFile.buf_len);
+    InterlockedIncrement(&DevExt->timings.setattr.sops);
+    InterlockedAdd64(&DevExt->timings.setattr.size,
+        entry->u.SetFile.buf_len);
 #endif
 
 #ifdef NFS41_DRIVER_MARK_OVERWRITTEN_LINKRENAME_DST_PATH_SRVOPEN_AS_STALE
@@ -552,7 +558,7 @@ NTSTATUS nfs41_SetFileInformationImpl(
     }
 #endif /* NFS41_DRIVER_MARK_OVERWRITTEN_LINKRENAME_DST_PATH_SRVOPEN_AS_STALE */
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -606,11 +612,14 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&setattr.tops);
-    InterlockedAdd64(&setattr.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.setattr.tops);
+    InterlockedAdd64(&DevExt->timings.setattr.ticks,
+        t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_SetFileInformationImpl delta = %d op=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, setattr.tops, setattr.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.setattr.tops,
+        DevExt->timings.setattr.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();

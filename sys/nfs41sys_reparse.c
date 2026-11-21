@@ -287,6 +287,8 @@ out:
 NTSTATUS nfs41_SetReparsePoint(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status;
     __notnull XXCTL_LOWIO_COMPONENT *FsCtl = &RxContext->LowIoContext.ParamsFor.FsCtl;
     __notnull const PREPARSE_DATA_BUFFER Reparse =
@@ -320,16 +322,18 @@ NTSTATUS nfs41_SetReparsePoint(
         goto out;
     }
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_REPARSE_SET, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_REPARSE_SET, &nfs41_srvopen->sec_ctx,
         VNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     /* |ReparseLen| cannot be larger than |MAXIMUM_REPARSE_DATA_BUFFER_SIZE| */
     entry->u.SetReparse.reparsebufferlen = (USHORT)ReparseLen;
     entry->u.SetReparse.reparsebuffer = Reparse;
 
-    status = nfs41_UpcallWaitForReply(entry, VNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, VNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;
@@ -393,6 +397,8 @@ out:
 
 NTSTATUS nfs41_GetReparsePoint(IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status;
     XXCTL_LOWIO_COMPONENT *FsCtl = &RxContext->LowIoContext.ParamsFor.FsCtl;
     __notnull PMRX_SRV_OPEN SrvOpen = RxContext->pRelevantSrvOpen;
@@ -429,15 +435,17 @@ NTSTATUS nfs41_GetReparsePoint(IN OUT PRX_CONTEXT RxContext)
 
     (void)memset(new_buffer, 0, MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
 
-    status = nfs41_UpcallCreate(NFS41_SYSOP_REPARSE_GET, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_REPARSE_GET, &nfs41_srvopen->sec_ctx,
         VNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.GetReparse.reparsebuffer = new_buffer;
     entry->u.GetReparse.reparsebufferlen = new_buffer_len;
 
-    status = nfs41_UpcallWaitForReply(entry, VNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, VNetRootContext->timeout);
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
         entry = NULL;

@@ -230,6 +230,8 @@ NTSTATUS check_nfs41_dirquery_args(
 NTSTATUS nfs41_QueryDirectory(
     IN OUT PRX_CONTEXT RxContext)
 {
+    PNFS41_DEVICE_EXTENSION restrict DevExt =
+        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_INVALID_PARAMETER;
     nfs41_updowncall_entry *entry = NULL;
     FILE_INFORMATION_CLASS InfoClass = RxContext->Info.FileInformationClass;
@@ -272,9 +274,11 @@ NTSTATUS nfs41_QueryDirectory(
         status = STATUS_NOT_SUPPORTED;
         goto out;
     }
-    status = nfs41_UpcallCreate(NFS41_SYSOP_DIR_QUERY, &nfs41_srvopen->sec_ctx,
+    status = nfs41_UpcallCreate(DevExt,
+        NFS41_SYSOP_DIR_QUERY, &nfs41_srvopen->sec_ctx,
         pVNetRootContext->session, nfs41_srvopen->nfs41_open_state,
-        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName, &entry);
+        pNetRootContext->nfs41d_version, SrvOpen->pAlreadyPrefixedName,
+        &entry);
     if (status) goto out;
 
     entry->u.QueryFile.InfoClass = InfoClass;
@@ -297,7 +301,7 @@ NTSTATUS nfs41_QueryDirectory(
     entry->u.QueryFile.restart_scan = RxContext->QueryDirectory.RestartScan;
     entry->u.QueryFile.return_single = RxContext->QueryDirectory.ReturnSingleEntry;
 
-    status = nfs41_UpcallWaitForReply(entry, pVNetRootContext->timeout);
+    status = nfs41_UpcallWaitForReply(DevExt, entry, pVNetRootContext->timeout);
 
     if (status) {
         /* Timeout - |nfs41_downcall()| will free |entry|+contents */
@@ -312,8 +316,9 @@ NTSTATUS nfs41_QueryDirectory(
         status = STATUS_BUFFER_TOO_SMALL;
     } else if (entry->status == STATUS_SUCCESS) {
 #ifdef ENABLE_TIMINGS
-        InterlockedIncrement(&readdir.sops);
-        InterlockedAdd64(&readdir.size, entry->u.QueryFile.buf_len);
+        InterlockedIncrement(&DevExt->timings.readdir.sops);
+        InterlockedAdd64(&DevExt->timings.readdir.size,
+            entry->u.QueryFile.buf_len);
 #endif
         RxContext->Info.LengthRemaining -= entry->u.QueryFile.buf_len;
         status = STATUS_SUCCESS;
@@ -333,11 +338,13 @@ out:
     }
 #ifdef ENABLE_TIMINGS
     t2 = KeQueryPerformanceCounter(NULL);
-    InterlockedIncrement(&readdir.tops);
-    InterlockedAdd64(&readdir.ticks, t2.QuadPart - t1.QuadPart);
+    InterlockedIncrement(&DevExt->timings.readdir.tops);
+    InterlockedAdd64(&DevExt->timings.readdir.ticks, t2.QuadPart - t1.QuadPart);
 #ifdef ENABLE_INDV_TIMINGS
     DbgP("nfs41_QueryDirectory delta = %d ops=%d sum=%d\n",
-        t2.QuadPart - t1.QuadPart, readdir.tops, readdir.ticks);
+        t2.QuadPart - t1.QuadPart,
+        DevExt->timings.readdir.tops,
+        DevExt->timings.readdir.ticks);
 #endif
 #endif
     FsRtlExitFileSystem();
