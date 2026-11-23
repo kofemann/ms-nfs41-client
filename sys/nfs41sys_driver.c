@@ -1038,7 +1038,8 @@ ULONG nfs41_compute_deleg_buffering_state(
      * |params->DesiredAccess|
      */
     if (!nfs41_srvopen->nocache &&
-            (srv_open->DesiredAccess & FILE_READ_DATA) &&
+            (srv_open->DesiredAccess &
+                (FILE_READ_DATA | FILE_EXECUTE)) &&
             ((deleg_type == NFS41_OPEN_DELEGATE_READ) ||
              (deleg_type == NFS41_OPEN_DELEGATE_WRITE))) {
         fcbstate |= FCB_STATE_READBUFFERING_ENABLED |

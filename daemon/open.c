@@ -570,7 +570,12 @@ static void map_access_2_allowdeny(
     bool access_mask_writeaccess;
 
     /*
-     * FIXME: Why is |FILE_READ_ATTRIBUTES| missing here, but the test
+     * - |FILE_EXECUTE| requires the same NFS READ share access as
+     * |FILE_READ_DATA|. Request read access (triggering a request
+     * for a read delegation) so executable image paging reads can
+     * remain cached by RDBSS and the memory manager
+     *
+     * - FIXME: Why is |FILE_READ_ATTRIBUTES| missing here, but the test
      * for |access_mask_writeaccess| includes |FILE_WRITE_ATTRIBUTES| ?
      */
     if (access_mask & (FILE_READ_DATA|FILE_EXECUTE)) {
