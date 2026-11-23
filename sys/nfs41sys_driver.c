@@ -1109,17 +1109,9 @@ NTSTATUS nfs41_ComputeNewBufferingState(
         ~(FCB_STATE_READBUFFERING_ENABLED |
           FCB_STATE_READCACHING_ENABLED |
           FCB_STATE_WRITECACHING_ENABLED |
-          FCB_STATE_WRITEBUFFERING_ENABLED |
-          FCB_STATE_DISABLE_LOCAL_BUFFERING);
+          FCB_STATE_WRITEBUFFERING_ENABLED);
 
     fcbstate |= nfs41_compute_deleg_buffering_state(pSrvOpen, deleg_type);
-
-    if ((fcbstate & (FCB_STATE_READBUFFERING_ENABLED |
-            FCB_STATE_READCACHING_ENABLED |
-            FCB_STATE_WRITECACHING_ENABLED |
-            FCB_STATE_WRITEBUFFERING_ENABLED)) == 0) {
-        fcbstate |= FCB_STATE_DISABLE_LOCAL_BUFFERING;
-    }
 
 #ifdef DEBUG_CACHE
     DbgP("nfs41_ComputeNewBufferingState"

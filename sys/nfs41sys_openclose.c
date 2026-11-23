@@ -1346,14 +1346,6 @@ retry_on_link:
         SrvOpen->BufferingFlags |=
             nfs41_compute_deleg_buffering_state(SrvOpen,
                 nfs41_srvopen->deleg_type);
-
-        if ((SrvOpen->BufferingFlags &
-            (FCB_STATE_READBUFFERING_ENABLED |
-            FCB_STATE_READCACHING_ENABLED |
-            FCB_STATE_WRITECACHING_ENABLED |
-            FCB_STATE_WRITEBUFFERING_ENABLED)) == 0) {
-            SrvOpen->BufferingFlags |= FCB_STATE_DISABLE_LOCAL_BUFFERING;
-        }
     }
 
     if ((params->CreateOptions & FILE_DELETE_ON_CLOSE) &&
