@@ -563,6 +563,7 @@ typedef struct _NFS41_V_NET_ROOT_EXTENSION {
 
 typedef struct _NFS41_FCB {
     BOOLEAN                 initialised;
+    LONG                    WriteOnlySrvOpenCount;
     FILE_BASIC_INFORMATION  BasicInfo;
     FILE_STANDARD_INFORMATION StandardInfo;
     ULONGLONG               fileid;
@@ -590,6 +591,7 @@ typedef struct _NFS41_FCB {
 
 typedef struct _NFS41_SRV_OPEN {
     BOOLEAN         initialised;
+    BOOLEAN         write_only;
 #ifdef NFS41_DRIVER_MARK_OVERWRITTEN_LINKRENAME_DST_PATH_SRVOPEN_AS_STALE
     BOOLEAN                 stale;
 #endif /* NFS41_DRIVER_MARK_OVERWRITTEN_LINKRENAME_DST_PATH_SRVOPEN_AS_STALE */

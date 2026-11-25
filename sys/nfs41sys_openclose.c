@@ -819,6 +819,8 @@ NTSTATUS nfs41_Create(
     status = check_nfs41_create_args(RxContext);
     if (status) goto out;
 
+    nfs41_srvopen->write_only = isWriteOnlyDesiredAccess(params);
+
     if (nfs41_fcb->initialised == FALSE) {
         nfs41_fcb->initialised = TRUE;
         ExInitializeFastMutex(&nfs41_fcb->aclcache.lock);
@@ -1322,11 +1324,13 @@ retry_on_link:
             FCB_STATE_FILETIMECACHEING_ENABLED;
 
         /*
-         * We cannot have a file cached on a write-only handle,
-         * so we have to set |SRVOPEN_FLAG_DONTUSE_WRITE_CACHING|
-         * in this case.
+         * We cannot have a file cached on a write-only handle, so we
+         * have to set |SRVOPEN_FLAG_DONTUSE_WRITE_CACHING| in this
+         * case.
+         * The |nfs41_fcb->WriteOnlySrvOpenCount| counter is updated
+         * at successful completion below...
          */
-        if (isWriteOnlyDesiredAccess(params)) {
+        if (nfs41_srvopen->write_only) {
             SrvOpen->Flags |= SRVOPEN_FLAG_DONTUSE_WRITE_CACHING;
             DbgP("nfs41_Create: write-only handle for file '%wZ', "
                 "setting SRVOPEN_FLAG_DONTUSE_WRITE_CACHING\n",
@@ -1384,6 +1388,18 @@ retry_on_link:
     RxContext->CurrentIrp->IoStatus.Information =
         RxContext->Create.ReturnedCreateInformation;
     status = RxContext->CurrentIrp->IoStatus.Status = STATUS_SUCCESS;
+
+    if (nfs41_srvopen->write_only) {
+        ASSERT(nfs41_fcb->WriteOnlySrvOpenCount >= 0);
+        ASSERT(nfs41_fcb->WriteOnlySrvOpenCount < MAXLONG);
+
+        /* FIXME: Should we recalculate the buffering state after this ? */
+        nfs41_fcb->WriteOnlySrvOpenCount++;
+
+        DbgP("nfs41_Create: "
+            "nfs41_fcb->WriteOnlySrvOpenCount=%ld\n",
+            (long)nfs41_fcb->WriteOnlySrvOpenCount);
+    }
 
 out:
     if (status) {
@@ -1779,6 +1795,17 @@ NTSTATUS nfs41_CloseSrvOpen(
     print_debug_header(RxContext);
 #endif
     FsRtlEnterFileSystem();
+
+    if (nfs41_srvopen->write_only) {
+        DbgP("nfs41_CloseSrvOpen: "
+            "nfs41_fcb->WriteOnlySrvOpenCount=%ld\n",
+            (long)nfs41_fcb->WriteOnlySrvOpenCount);
+
+        ASSERT(nfs41_fcb->WriteOnlySrvOpenCount > 0);
+
+        /* FIXME: Should we recalculate the buffering state after this ? */
+        nfs41_fcb->WriteOnlySrvOpenCount--;
+    }
 
     /*
      * Remove offloadcontext before the |NFS41_SYSOP_CLOSE| upcall, so

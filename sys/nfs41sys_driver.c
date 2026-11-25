@@ -1031,7 +1031,18 @@ ULONG nfs41_compute_deleg_buffering_state(
     IN nfs41_open_delegation_type deleg_type)
 {
     PNFS41_SRV_OPEN nfs41_srvopen = NFS41GetSrvOpenExtension(srv_open);
+    PNFS41_FCB nfs41_fcb = NFS41GetFcbExtension(srv_open->pFcb);
     ULONG fcbstate = 0;
+
+    /*
+     * Disable data buffering and caching on every |SRV_OPEN| for this
+     * FCB while at least one write-only SRV_OPEN exists
+     */
+    ASSERT(nfs41_fcb->WriteOnlySrvOpenCount >= 0);
+    if (nfs41_fcb->WriteOnlySrvOpenCount > 0) {
+        fcbstate = 0;
+        goto out;
+    }
 
     /*
      * Configure read buffering based on |deleg_type| and
@@ -1057,10 +1068,11 @@ ULONG nfs41_compute_deleg_buffering_state(
             FCB_STATE_WRITEBUFFERING_ENABLED;
     }
 
+out:
     DbgP("nfs41_compute_deleg_buffering_state"
         "(srv_open(=0x%p)=(filename='%wZ'),want_deleg=0x%lx,"
         "deleg_type=%lu):"
-        "nc=%d,wt=%d,DesiredAccess=0x%lx: "
+        "nc=%d,wt=%d,DesiredAccess=(0x%lx,wronly=%d): "
         "fcbstate=(state=0x%lx(rc=%d,wc=%d))\n",
         srv_open,
         srv_open->pAlreadyPrefixedName,
@@ -1069,6 +1081,7 @@ ULONG nfs41_compute_deleg_buffering_state(
         (int)nfs41_srvopen->nocache,
         (int)nfs41_srvopen->write_thru,
         (long)srv_open->DesiredAccess,
+        (int)nfs41_srvopen->write_only,
         (long)fcbstate,
         ((int)(fcbstate & FCB_STATE_READCACHING_ENABLED)?1:0),
         ((int)(fcbstate & FCB_STATE_WRITECACHING_ENABLED)?1:0));
