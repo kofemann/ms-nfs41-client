@@ -439,10 +439,11 @@ out:
         DevExt->timings.getacl.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_ACL_QUERY
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -576,9 +577,10 @@ out:
         DevExt->timings.setacl.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_ACL_SET
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

@@ -1288,10 +1288,11 @@ out:
      * on success or failure */
     status = STATUS_PENDING;
 
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1341,10 +1342,11 @@ NTSTATUS nfs41_FinalizeSrvCall(
 
     pSrvCall->Context = NULL;
 out:
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1390,10 +1392,11 @@ NTSTATUS nfs41_FinalizeNetRoot(
     }
 
 out:
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1591,10 +1594,11 @@ NTSTATUS nfs41_FinalizeVNetRoot(
     status = STATUS_SUCCESS;
 
 out:
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1623,10 +1627,11 @@ NTSTATUS GetConnectionHandle(
         FILE_CREATE_TREE_CONNECTION | FILE_SYNCHRONOUS_IO_NONALERT,
         EaBuffer, EaLength);
 
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1722,10 +1727,11 @@ NTSTATUS nfs41_CreateConnection(
     if (!status && Handle != INVALID_HANDLE_VALUE)
         ZwClose(Handle);
 out:
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1808,9 +1814,10 @@ NTSTATUS nfs41_DeleteConnection(
     }
     ZwClose(Handle);
 out:
-    FsRtlExitFileSystem();
 #ifdef DEBUG_MOUNT
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

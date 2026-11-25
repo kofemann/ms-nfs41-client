@@ -622,10 +622,11 @@ out:
         DevExt->timings.setattr.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_FILE_SET
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 

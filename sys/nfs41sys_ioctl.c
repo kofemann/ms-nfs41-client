@@ -85,9 +85,10 @@ NTSTATUS nfs41_IoCtl(
     DbgP("nfs41_IoCtl: IoControlCode=0x%lx, status=0x%lx\n",
         (unsigned long)iocontrolcode, (long)status);
 
-    FsRtlExitFileSystem();
 #ifdef DEBUG_IOCTL
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

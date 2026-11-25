@@ -324,10 +324,11 @@ out:
         DevExt->timings.read.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_READ
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -451,10 +452,11 @@ out:
         DevExt->timings.write.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_WRITE
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -485,9 +487,10 @@ ULONG nfs41_ExtendForCache(
         (long long)pNewFileSize->QuadPart,
         (long long)pNewAllocationSize->QuadPart);
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_CACHE
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

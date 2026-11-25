@@ -513,11 +513,12 @@ out:
         DevExt->timings.getattr.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_FILE_QUERY
     DbgEx();
     DbgP("<-- nfs41_QueryFileInformation, status=0x%lx\n",
         (long)status);
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

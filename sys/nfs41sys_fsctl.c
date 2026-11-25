@@ -2199,9 +2199,10 @@ NTSTATUS nfs41_FsCtl(
     }
 #endif /* DEBUG_FSCTL */
 
-    FsRtlExitFileSystem();
 #ifdef DEBUG_FSCTL
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

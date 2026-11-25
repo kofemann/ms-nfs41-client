@@ -228,10 +228,11 @@ NTSTATUS nfs41_IsLockRealizable(
         status = STATUS_NOT_SUPPORTED;
     }
 
-    FsRtlExitFileSystem();
 #ifdef DEBUG_LOCK
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -376,10 +377,11 @@ out:
         DevExt->timings.lock.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_LOCK
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -518,9 +520,10 @@ out:
         unDevExt->timings.lock.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_LOCK
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

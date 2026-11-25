@@ -347,9 +347,10 @@ out:
         DevExt->timings.readdir.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_DIR_QUERY
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

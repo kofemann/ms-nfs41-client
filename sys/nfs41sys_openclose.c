@@ -1440,10 +1440,11 @@ out:
 #endif
     }
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_OPEN
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -1868,10 +1869,11 @@ out:
         DevExt->timings.close.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_CLOSE
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 

@@ -419,9 +419,10 @@ out:
         DevExt->timings.volume.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_VOLUME_QUERY
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }

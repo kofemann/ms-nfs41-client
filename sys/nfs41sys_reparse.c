@@ -476,11 +476,12 @@ out:
         RxFreePool(new_buffer);
     }
 
-    FsRtlExitFileSystem();
 
 #ifdef DEBUG_REPARSE
     DbgEx();
 #endif /* DEBUG_REPARSE */
+
+    FsRtlExitFileSystem();
 
     return status;
 }

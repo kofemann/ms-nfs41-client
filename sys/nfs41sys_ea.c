@@ -440,10 +440,11 @@ out:
         DevExt->timings.setexattr.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_EA_SET
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
 
@@ -643,9 +644,10 @@ out:
         DevExt->timings.getexattr.ticks);
 #endif
 #endif
-    FsRtlExitFileSystem();
 #ifdef DEBUG_EA_QUERY
     DbgEx();
 #endif
+
+    FsRtlExitFileSystem();
     return status;
 }
