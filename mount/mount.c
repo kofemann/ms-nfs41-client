@@ -1084,7 +1084,8 @@ static DWORD ParseRemoteName(
 
         if (url_parser_parse(uctx) < 0) {
             result = ERROR_BAD_ARGUMENTS;
-            (void)fwprintf(stderr, L"Error parsing nfs://-URL '%s'.\n", premotename_utf8);
+            (void)fwprintf(stderr,
+                L"Error parsing nfs://-URL '%ls'.\n", premotename);
             goto out;
         }
 
