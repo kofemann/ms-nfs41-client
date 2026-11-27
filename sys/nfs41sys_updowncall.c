@@ -108,6 +108,149 @@ void nfs41_upcall_free_updowncall_entry(nfs41_updowncall_entry *entry)
 #endif /* USE_LOOKASIDELISTEX_FOR_UPDOWNCALLENTRY_MEM */
 }
 
+NTSTATUS marshall_unicode_string_as_utf8(
+    IN OUT unsigned char **pos,
+    IN PCUNICODE_STRING str)
+{
+    ULONG ActualCount;
+    NTSTATUS status;
+    PCHAR out_str;
+
+    out_str = ((PCHAR)*pos) + sizeof(USHORT);
+
+    if (str->Length == 0) {
+        status = STATUS_SUCCESS;
+        ActualCount = 0;
+        goto out_copy;
+    }
+
+    /*
+     * Convert the string directly into the upcall buffer
+     * (We assume that the caller has used |unicode_string_length_as_utf8()|
+     * to make sure the buffer is big enougth)
+     */
+    status = RtlUnicodeToUTF8N(out_str, 0xFFFF,
+        &ActualCount, str->Buffer, str->Length);
+    if (status) {
+        print_error("marshall_unicode_string_as_utf8: "
+            "RtlUnicodeToUTF8N(str='%wZ',str->Length=%ld) failed with 0x%lx\n",
+            str, (long)str->Length, (long)status);
+        goto out;
+    }
+
+
+out_copy:
+    /* Terminate buffer */
+    out_str[ActualCount] = '\0';
+
+    /*
+     * Copy size field
+     * (string itself was already converted&&written by |RtlUnicodeToUTF8N()|)
+     */
+    USHORT out_str_len = (USHORT)(ActualCount+1L);
+    UPDOWNCALL_MEMCPY(*pos, &out_str_len, sizeof(out_str_len));
+    *pos += sizeof(out_str_len);
+
+    /* Add string size to buffer pointer */
+    *pos += out_str_len;
+out:
+
+    return status;
+}
+
+NTSTATUS marshall_unicode_filename_as_utf8(
+    IN OUT unsigned char **pos,
+    IN PCUNICODE_STRING arg_str)
+{
+    NTSTATUS status;
+
+#ifdef NFS41_DRIVER_STOMP_CYGWIN_SILLYRENAME_INVALID_UTF16_SEQUENCE_SUPPORT
+    if ((arg_str->Buffer != NULL) && (arg_str->Length > 0) &&
+        ((memchr(arg_str->Buffer, '\xdc', arg_str->Length) != NULL) ||
+        (memchr(arg_str->Buffer, '\xf7', arg_str->Length) != NULL))) {
+        UNICODE_STRING dup_str;
+
+        status = RtlDuplicateUnicodeString(0, arg_str, &dup_str);
+        if (!NT_SUCCESS(status))
+            return status;
+
+        substitute_cygwin_sillyrename_unicode_path(&dup_str);
+
+        DbgP("marshall_unicode_filename_as_utf8: "
+            "cygwin sillyrename str='%wZ'\n",
+            &dup_str);
+
+        /* FIXME: What about |STATUS_SOME_NOT_MAPPED| ? */
+        status = marshall_unicode_string_as_utf8(pos, &dup_str);
+
+        RtlFreeUnicodeString(&dup_str);
+    }
+    else
+#endif /* NFS41_DRIVER_STOMP_CYGWIN_SILLYRENAME_INVALID_UTF16_SEQUENCE_SUPPORT */
+    {
+        /* FIXME: What about |STATUS_SOME_NOT_MAPPED| ? */
+        status = marshall_unicode_string_as_utf8(pos, arg_str);
+    }
+
+    return status;
+}
+
+NTSTATUS marshal_nfs41_header(
+    nfs41_updowncall_entry *entry,
+    unsigned char *buf,
+    ULONG buf_len,
+    ULONG *len)
+{
+    NTSTATUS status = STATUS_SUCCESS;
+    ULONG header_len = 0;
+    unsigned char *tmp = buf;
+
+    header_len = sizeof(entry->version) + sizeof(entry->kxid) +
+        sizeof(entry->opcode) + 2 * sizeof(HANDLE);
+    if (header_len > buf_len) {
+        DbgP("marshal_nfs41_header: "
+            "upcall buffer too small: header_len(=%ld) > buf_len(=%ld)\n",
+            (long)header_len, (long)buf_len);
+        status = STATUS_INSUFFICIENT_RESOURCES;
+        goto out;
+    }
+
+    *len = header_len;
+
+    UPDOWNCALL_MEMCPY(tmp, &entry->version, sizeof(entry->version));
+    tmp += sizeof(entry->version);
+    UPDOWNCALL_MEMCPY(tmp, &entry->kxid, sizeof(entry->kxid));
+    tmp += sizeof(entry->kxid);
+    UPDOWNCALL_MEMCPY(tmp, &entry->opcode, sizeof(entry->opcode));
+    tmp += sizeof(entry->opcode);
+    UPDOWNCALL_MEMCPY(tmp, &entry->session, sizeof(HANDLE));
+    tmp += sizeof(HANDLE);
+    UPDOWNCALL_MEMCPY(tmp, &entry->open_state, sizeof(HANDLE));
+    tmp += sizeof(HANDLE);
+
+    *len = (ULONG)(tmp - buf);
+    if (*len != header_len) {
+        DbgP("marshal_nfs41_header: *len(=%ld) != header_len(=%ld)\n",
+            (long)*len, (long)header_len);
+        status = STATUS_INSUFFICIENT_RESOURCES;
+        goto out;
+    }
+
+#ifdef DEBUG_MARSHAL_HEADER
+    DbgP("[upcall hdr] kxid=%lld op='%s'%s filename='%wZ' vers=%d "
+        "sess=0x%p open_state=0x%p\n",
+        (long long)entry->kxid,
+        opcode2string(entry->opcode),
+        (entry->async_op?"(async)":""),
+        entry->filename,
+        (int)entry->version,
+        entry->session,
+        entry->open_state);
+#endif /* DEBUG_MARSHAL_HEADER */
+out:
+    return status;
+}
+
 static void unmarshal_nfs41_header(
     updowncall_entry_header *restrict tmp,
     const unsigned char *restrict *restrict buf)

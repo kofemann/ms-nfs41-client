@@ -791,12 +791,6 @@ NTSTATUS nfs41_QueryDirectory(
     IN OUT PRX_CONTEXT RxContext);
 
 /* nfs41sys_driver.c */
-NTSTATUS marshall_unicode_string_as_utf8(
-    IN OUT unsigned char **pos,
-    IN PCUNICODE_STRING str);
-NTSTATUS marshall_unicode_filename_as_utf8(
-    IN OUT unsigned char **pos,
-    IN PCUNICODE_STRING str);
 NTSTATUS marshal_nfs41_shutdown(
     nfs41_updowncall_entry *entry,
     unsigned char *buf,
@@ -1069,6 +1063,12 @@ void print_reparse_buffer(
     PREPARSE_DATA_BUFFER r);
 
 /* nfs41_updowncall.c */
+NTSTATUS marshall_unicode_string_as_utf8(
+    IN OUT unsigned char **pos,
+    IN PCUNICODE_STRING str);
+NTSTATUS marshall_unicode_filename_as_utf8(
+    IN OUT unsigned char **pos,
+    IN PCUNICODE_STRING str);
 NTSTATUS marshal_nfs41_header(
     nfs41_updowncall_entry *entry,
     unsigned char *buf,
