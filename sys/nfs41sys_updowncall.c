@@ -174,14 +174,12 @@ void unmarshal_nfs41_getchangeattr(
 }
 
 NTSTATUS handle_upcall(
-    IN PRX_CONTEXT RxContext,
-    IN nfs41_updowncall_entry *entry,
-    OUT ULONG *len)
+    IN unsigned char *restrict pbOut,
+    IN ULONG cbOut,
+    IN nfs41_updowncall_entry *restrict entry,
+    OUT ULONG *restrict len)
 {
     NTSTATUS status = STATUS_SUCCESS;
-    PLOWIO_CONTEXT LowIoContext = &RxContext->LowIoContext;
-    ULONG cbOut = LowIoContext->ParamsFor.IoCtl.OutputBufferLength;
-    unsigned char *pbOut = LowIoContext->ParamsFor.IoCtl.pOutputBuffer;
 
 #ifdef NFS41_DRIVER_STABILITY_HACKS
     /*
@@ -600,10 +598,11 @@ out:
 }
 
 NTSTATUS nfs41_upcall(
-    IN PRX_CONTEXT RxContext)
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
+    OUT unsigned char *restrict outbuf,
+    IN ULONG outbuf_len,
+    OUT ULONG_PTR *restrict informationtoreturn)
 {
-    PNFS41_DEVICE_EXTENSION restrict DevExt =
-        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
     ULONG len = 0;
     PLIST_ENTRY pEntry = NULL;
@@ -620,7 +619,7 @@ process_upcall:
         ExAcquireFastMutexUnsafe(&entry->lock);
         nfs41_AddEntry(DevExt->downcalllist.lock,
             DevExt->downcalllist, entry);
-        status = handle_upcall(RxContext, entry, &len);
+        status = handle_upcall(outbuf, outbuf_len, entry, &len);
         if (status == STATUS_SUCCESS &&
                 entry->state == NFS41_WAITING_FOR_UPCALL)
             entry->state = NFS41_WAITING_FOR_DOWNCALL;
@@ -628,9 +627,9 @@ process_upcall:
         if (status) {
             entry->status = status;
             (void)KeSetEvent(&entry->cond, IO_NFS41FS_INCREMENT, FALSE);
-            RxContext->InformationToReturn = 0;
+            *informationtoreturn = 0;
         } else
-            RxContext->InformationToReturn = len;
+            *informationtoreturn = len;
     }
     else {
         status = KeWaitForSingleObject(&DevExt->upcallEvent,
@@ -660,21 +659,18 @@ out:
 }
 
 NTSTATUS nfs41_downcall(
-    IN PRX_CONTEXT RxContext)
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
+    IN const unsigned char *restrict inbuf,
+    IN ULONG inbuf_len)
 {
-    PNFS41_DEVICE_EXTENSION restrict DevExt =
-        NFS41GetDeviceExtensionFromRxContext(RxContext);
     NTSTATUS status = STATUS_SUCCESS;
-    PLOWIO_CONTEXT LowIoContext = &RxContext->LowIoContext;
-    ULONG inbuf_len = LowIoContext->ParamsFor.IoCtl.InputBufferLength;
-    const unsigned char *inbuf;
     const unsigned char *inbuf_orig;
     PLIST_ENTRY pEntry;
     updowncall_entry_header header_tmp;
     nfs41_updowncall_entry *cur = NULL;
     bool found = false;
 
-    inbuf = inbuf_orig = LowIoContext->ParamsFor.IoCtl.pInputBuffer;
+    inbuf_orig = inbuf;
 
     FsRtlEnterFileSystem();
 

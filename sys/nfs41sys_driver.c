@@ -721,12 +721,19 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
         case IOCTL_NFS41_INVALCACHE:
             status = nfs41_invalidate_cache(RxContext);
             break;
+#ifndef NFS41_DRIVER_UPDOWNCALL_FASTPATH
         case IOCTL_NFS41_READ:
-            status = nfs41_upcall(RxContext);
+            status = nfs41_upcall(DevExt,
+                io_ctx->ParamsFor.IoCtl.pOutputBuffer,
+                io_ctx->ParamsFor.IoCtl.OutputBufferLength,
+                &RxContext->InformationToReturn);
             break;
         case IOCTL_NFS41_WRITE:
-            status = nfs41_downcall(RxContext);
+            status = nfs41_downcall(DevExt,
+                io_ctx->ParamsFor.IoCtl.pInputBuffer,
+                io_ctx->ParamsFor.IoCtl.InputBufferLength);
             break;
+#endif /* !NFS41_DRIVER_UPDOWNCALL_FASTPATH */
         case IOCTL_NFS41_DELAYKXID:
             status = nfs41_delaykxid(RxContext);
             break;
@@ -1253,11 +1260,12 @@ NTSTATUS nfs41_FsdDispatch(
     IN PDEVICE_OBJECT dev,
     IN PIRP Irp)
 {
-#if defined(DEBUG_FSDDISPATCH) || \
+#if defined(NFS41_DRIVER_UPDOWNCALL_FASTPATH) || \
+    defined(DEBUG_FSDDISPATCH) || \
     (defined(DEBUG_WARN_POSIXUNLINKRENAME_CLASSES) && \
         !defined(NFS41_DRIVER_MAP_POSIXUNLINKRENAMECLASSES_HACK))
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
-#endif /* defined(DEBUG_FSDDISPATCH) || defined(DEBUG_WARN_POSIXUNLINKRENAME_CLASSES) */
+#endif /* NFS41_DRIVER_UPDOWNCALL_FASTPATH || DEBUG_FSDDISPATCH || DEBUG_WARN_POSIXUNLINKRENAME_CLASSES */
     NTSTATUS status;
 
 #ifdef DEBUG_FSDDISPATCH
@@ -1273,6 +1281,52 @@ NTSTATUS nfs41_FsdDispatch(
         status = STATUS_INVALID_DEVICE_REQUEST;
         goto out;
     }
+
+#ifdef NFS41_DRIVER_UPDOWNCALL_FASTPATH
+    if (((IrpSp->MajorFunction == IRP_MJ_DEVICE_CONTROL) ||
+            (IrpSp->MajorFunction == IRP_MJ_INTERNAL_DEVICE_CONTROL)) &&
+            ((IrpSp->Parameters.DeviceIoControl.IoControlCode ==
+                IOCTL_NFS41_READ) ||
+            (IrpSp->Parameters.DeviceIoControl.IoControlCode ==
+                IOCTL_NFS41_WRITE))) {
+        ULONG ioctl = IrpSp->Parameters.DeviceIoControl.IoControlCode;
+        PVOID system_buffer = Irp->AssociatedIrp.SystemBuffer;
+
+        switch (ioctl) {
+        case IOCTL_NFS41_READ:
+            status = nfs41_upcall(NFS41GetDeviceExtension(dev),
+                system_buffer,
+                IrpSp->Parameters.DeviceIoControl.OutputBufferLength,
+                &Irp->IoStatus.Information);
+            break;
+        case IOCTL_NFS41_WRITE:
+            status = nfs41_downcall(NFS41GetDeviceExtension(dev),
+                system_buffer,
+                IrpSp->Parameters.DeviceIoControl.InputBufferLength);
+            Irp->IoStatus.Information = 0;
+            break;
+        default:
+            ASSERT(0);
+            status = STATUS_INVALID_DEVICE_REQUEST;
+            Irp->IoStatus.Information = 0;
+            break;
+        }
+
+        Irp->IoStatus.Status = status;
+        if (!NT_SUCCESS(status)) {
+            Irp->IoStatus.Information = 0;
+        }
+#ifdef DEBUG_FSDDISPATCH
+        DbgP("nfs41_FsdDispatch: "
+            "IoStatus fastpath status=0x%lx,info=0x%lx\n",
+            (long)Irp->IoStatus.Status,
+            (long)Irp->IoStatus.Information);
+        DbgEx();
+#endif /* DEBUG_FSDDISPATCH */
+        IoCompleteRequest(Irp, IO_NFS41FS_INCREMENT);
+        return status;
+    }
+#endif /* NFS41_DRIVER_UPDOWNCALL_FASTPATH */
 
 #ifdef NFS41_DRIVER_MAP_POSIXUNLINKRENAMECLASSES_HACK
     status = PosixClassesRxFsdDispatchWrapper((PRDBSS_DEVICE_OBJECT)dev,Irp);

@@ -1093,9 +1093,14 @@ NTSTATUS nfs41_UpcallWaitForReply(
     IN nfs41_updowncall_entry *entry,
     IN LONGLONG secs);
 NTSTATUS nfs41_upcall(
-    IN PRX_CONTEXT RxContext);
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
+    OUT unsigned char *restrict outbuf,
+    IN ULONG outbuf_len,
+    OUT ULONG_PTR *restrict informationtoreturn);
 NTSTATUS nfs41_downcall(
-    IN PRX_CONTEXT RxContext);
+    IN PNFS41_DEVICE_EXTENSION restrict DevExt,
+    IN const unsigned char *restrict inbuf,
+    IN ULONG inbuf_len);
 NTSTATUS nfs41_delaykxid(
     IN PRX_CONTEXT RxContext);
 

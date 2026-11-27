@@ -25,6 +25,18 @@
 
 /* Driver build config */
 
+/*
+ * |NFS41_DRIVER_UPDOWNCALL_FASTPATH| - Bypass the RDBSS dispatch path for
+ * the daemon up/downcall IOCTLs
+ *
+ * FIXME: Maybe this should be replaced with a separate device
+ * to handle all priviledged daemon operations (but NOT
+ * |IOCTL_NFS41_ADDCONN|+|IOCTL_NFS41_DELCONN|, because they need to
+ * run from the user's LogOn), with a device ACL to allow only
+ * access for groups "SYSTEM" and "Adminstrator".
+ */
+#define NFS41_DRIVER_UPDOWNCALL_FASTPATH 1
+
 #define NFS41_DRIVER_VOLUME_QUERY_CACHE 1
 
 /*
