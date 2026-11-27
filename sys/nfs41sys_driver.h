@@ -1145,6 +1145,10 @@ NTSTATUS marshal_nfs41_volume(
 void unmarshal_nfs41_volume(
     nfs41_updowncall_entry *cur,
     const unsigned char *restrict *restrict buf);
+void nfs41_volume_query_cache_init(
+    PNFS41_V_NET_ROOT_EXTENSION vnetroot);
+void nfs41_volume_query_cache_destroy(
+    PNFS41_V_NET_ROOT_EXTENSION vnetroot);
 NTSTATUS nfs41_QueryVolumeInformation(
     IN OUT PRX_CONTEXT RxContext);
 
