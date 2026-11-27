@@ -807,9 +807,6 @@ NTSTATUS marshal_nfs41_set_daemon_debuglevel(
     unsigned char *buf,
     ULONG buf_len,
     ULONG *len);
-ULONG nfs41_compute_deleg_buffering_state(
-    IN PMRX_SRV_OPEN SrvOpen,
-    IN nfs41_open_delegation_type deleg_type);
 #ifdef DEBUG_OPENFILES
 void print_open_files_netroot(
     IN OUT PNET_ROOT NetRoot);
@@ -1019,6 +1016,15 @@ NTSTATUS nfs41_ShouldTryToCollapseThisOpen(
     IN OUT PRX_CONTEXT RxContext);
 NTSTATUS nfs41_CloseSrvOpen(
     IN OUT PRX_CONTEXT RxContext);
+NTSTATUS nfs41_invalidate_cache(
+    IN PRX_CONTEXT RxContext);
+ULONG nfs41_compute_deleg_buffering_state(
+    IN PMRX_SRV_OPEN SrvOpen,
+    IN nfs41_open_delegation_type deleg_type);
+NTSTATUS nfs41_ComputeNewBufferingState(
+    IN OUT PMRX_SRV_OPEN pSrvOpen,
+    IN PVOID pMRxContext,
+    OUT ULONG *pNewBufferingState);
 
 /* nfs41sys_readwrite.c */
 NTSTATUS marshal_nfs41_rw(
