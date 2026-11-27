@@ -1227,7 +1227,7 @@ NTSTATUS nfs41_CreateVNetRoot(
      * We now use 2**16==64k here, per |CcSetReadAheadGranularity()|
      * spec
      */
-    pNetRoot->DiskParameters.ReadAheadGranularity = 64*1024*1024;
+    pNetRoot->DiskParameters.ReadAheadGranularity = 64*1024;
 
 #ifdef DEBUG_MOUNT
     DbgP("Saving new session 0x%p\n", pVNetRootContext->session);
