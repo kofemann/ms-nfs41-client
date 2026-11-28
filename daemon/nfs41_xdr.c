@@ -305,7 +305,7 @@ bool_t xdr_open_delegation_type4(
         case XDR_DECODE:
             if (!xdr_enum(xdr, &value))
                 return FALSE;
-            *odt = (enum stable_how4)value;
+            *odt = (enum open_delegation_type4)value;
                 return TRUE;
         case XDR_FREE:
             return TRUE;
