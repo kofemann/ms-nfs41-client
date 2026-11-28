@@ -6,7 +6,7 @@
 SIGNTOOL := $(shell ls -1 '/cygdrive/c/Program Files'*'/Microsoft SDKs/ClickOnce/SignTool/signtool.exe' | head -n 1)
 
 COMMON_CFLAGS := -std=gnu17 -municode -Wall -Wextra -DUNICODE=1 -D_UNICODE=1 -g
-COMMON_LDLIBS := -lucrt -lntdll
+COMMON_LDLIBS := -lntdll
 
 all: winbindfilterutil.i686.exe winbindfilterutil.x86_64.exe winbindfilterutil.exe
 
