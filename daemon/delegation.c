@@ -300,8 +300,8 @@ static int delegation_return(
         list_remove(&entry->entry);
         ReleaseSRWLockExclusive(&deleg->lock);
 
-        EASSERT((deleg->state.type == NFS41_OPEN_DELEGATE_READ) ||
-            (deleg->state.type == NFS41_OPEN_DELEGATE_WRITE));
+        EASSERT((deleg->state.type == OPEN_DELEGATE_READ) ||
+            (deleg->state.type == OPEN_DELEGATE_WRITE));
         DPRINTF(1,
             ("delegation_return: "
             "notifying kernel for srv_open=0x%p,fobx=0x%p; was deleg->state.type=%d\n",
@@ -309,7 +309,7 @@ static int delegation_return(
 
         /* Disable delegation-dependent caching before DELEGRETURN */
         (void)nfs41_notify_kernel_delegation_state(entry->srv_open,
-            NFS41_OPEN_DELEGATE_NONE);
+            OPEN_DELEGATE_NONE);
         free(entry);
     }
 
