@@ -2299,7 +2299,7 @@ static int fsctlnfs41querydelegationinfo(
         return EXIT_FAILURE;
     }
 
-    (void)printf("nfs41_delegation_info=(\n"
+    (void)printf("(\n"
         "\tfsid=( major=16#%llx minor=16#%llx )\n"
         "\tfileid=16#%llx\n"
         "\tdeleg_type=%lu\n"
@@ -2417,7 +2417,7 @@ static int fsctlnfs41delegationtest(const char *progname,
                 }
             }
 
-            (void)printf("nfs41_delegation_test_result=(\n"
+            (void)printf("(\n"
                 "\tcommand_number=%u\n"
                 "\tcommand='%s'\n"
                 "\tdeleg_type=%lu\n"
@@ -2446,7 +2446,7 @@ static int fsctlnfs41delegationtest(const char *progname,
                     progname, command_number, command, bytes_returned);
                 goto out;
             }
-            (void)printf("nfs41_delegation_test_result=(\n"
+            (void)printf("(\n"
                 "\tcommand_number=%u\n"
                 "\tcommand='%s'\n"
                 "\tstatus=success\n"
