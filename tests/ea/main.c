@@ -33,6 +33,29 @@
 #include <strsafe.h>
 #include <stdio.h>
 
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtQueryEaFile(
+    _In_ HANDLE FileHandle,
+    _Out_ PIO_STATUS_BLOCK IoStatusBlock,
+    _Out_writes_bytes_(Length) PVOID Buffer,
+    _In_ ULONG Length,
+    _In_ BOOLEAN ReturnSingleEntry,
+    _In_reads_bytes_opt_(EaListLength) PVOID EaList,
+    _In_ ULONG EaListLength,
+    _In_opt_ PULONG EaIndex,
+    _In_ BOOLEAN RestartScan);
+
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtSetEaFile(
+    _In_ HANDLE FileHandle,
+    _Out_ PIO_STATUS_BLOCK IoStatusBlock,
+    _In_reads_bytes_(Length) PVOID Buffer,
+    _In_ ULONG Length);
+
 #if 1
 typedef unsigned long DWORD, *PDWORD, *LPDWORD;
 #endif
@@ -59,7 +82,7 @@ static NTSTATUS ea_list(
 on_overflow:
     EaBuffer = (PFILE_FULL_EA_INFORMATION)Buffer;
 
-    status = ZwQueryEaFile(FileHandle, &IoStatusBlock,
+    status = NtQueryEaFile(FileHandle, &IoStatusBlock,
         EaBuffer, MAX_LIST_LEN, FALSE, NULL, 0, NULL, RestartScan);
     switch (status) {
     case STATUS_SUCCESS:
@@ -69,7 +92,7 @@ on_overflow:
         printf("No EAs on file, status=0x%lx.\n", (long)status);
         goto out;
     default:
-        fprintf(stderr, "ZwQueryEaFile() failed with 0x%lx\n", (long)status);
+        fprintf(stderr, "NtQueryEaFile() failed with 0x%lx\n", (long)status);
         goto out;
     }
 
@@ -138,7 +161,7 @@ static NTSTATUS ea_get(
         EaQuery = (PFILE_GET_EA_INFORMATION)((PCHAR)EaQuery + EaQuery->NextEntryOffset);
     }
 
-    status = ZwQueryEaFile(FileHandle, &IoStatusBlock,
+    status = NtQueryEaFile(FileHandle, &IoStatusBlock,
         EaBuffer, MAX_FULLEA, FALSE, EaList, EaListLength, NULL, TRUE);
     switch (status) {
     case STATUS_SUCCESS:
@@ -147,7 +170,7 @@ static NTSTATUS ea_get(
         printf("No EAs on file, status=0x%lx.\n", (long)status);
         goto out;
     default:
-        fprintf(stderr, "ZwQueryEaFile('%s') failed with 0x%lx\n", EaList->EaName, (long)status);
+        fprintf(stderr, "NtQueryEaFile('%s') failed with 0x%lx\n", EaList->EaName, (long)status);
         goto out;
     }
 
@@ -192,7 +215,7 @@ static NTSTATUS ea_get_nfs3attr(
     EaQuery->NextEntryOffset = 0;
     EaQuery = (PFILE_GET_EA_INFORMATION)((PCHAR)EaQuery + EaQuery->NextEntryOffset);
 
-    status = ZwQueryEaFile(FileHandle, &IoStatusBlock,
+    status = NtQueryEaFile(FileHandle, &IoStatusBlock,
         EaBuffer, MAX_FULLEA, FALSE, EaList, EaListLength, NULL, TRUE);
     switch (status) {
     case STATUS_SUCCESS:
@@ -201,7 +224,7 @@ static NTSTATUS ea_get_nfs3attr(
         (void)fprintf(stderr, "No EAs on file, status=0x%lx.\n", (long)status);
         goto out;
     default:
-        (void)fprintf(stderr, "ZwQueryEaFile('%s') failed with 0x%lx\n", EaList->EaName, (long)status);
+        (void)fprintf(stderr, "NtQueryEaFile('%s') failed with 0x%lx\n", EaList->EaName, (long)status);
         goto out;
     }
 
@@ -294,7 +317,7 @@ static NTSTATUS ea_set(
 
     (void)memset(&IoStatusBlock, 0, sizeof(IoStatusBlock));
 
-    status = ZwSetEaFile(FileHandle, &IoStatusBlock, EaBuffer, EaLength);
+    status = NtSetEaFile(FileHandle, &IoStatusBlock, EaBuffer, EaLength);
     switch (status) {
     case STATUS_SUCCESS:
         (void)printf("'%.*s' = '%.*s'\n",
@@ -304,7 +327,7 @@ static NTSTATUS ea_set(
             EaBuffer->EaName + EaBuffer->EaNameLength + 1);
         break;
     default:
-        fprintf(stderr, "ZwSetEaFile() failed with 0x%lx\n", (long)status);
+        fprintf(stderr, "NtSetEaFile() failed with 0x%lx\n", (long)status);
         break;
     }
     return status;

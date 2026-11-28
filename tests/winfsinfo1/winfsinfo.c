@@ -288,16 +288,17 @@ typedef struct _IO_STATUS_BLOCK {
 } IO_STATUS_BLOCK, *PIO_STATUS_BLOCK;
 
 #ifdef _WIN64
-#define NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE 1
+#define NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE 1
 #endif
 
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000)
 #define STATUS_NO_EAS_ON_FILE ((NTSTATUS)0xC0000052)
 
-#ifdef NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE
+#ifdef NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE
 NTSYSAPI
 NTSTATUS
-ZwQueryVolumeInformationFile(
+NTAPI
+NtQueryVolumeInformationFile(
     HANDLE               FileHandle,
     PIO_STATUS_BLOCK     IoStatusBlock,
     PVOID                FsInformation,
@@ -326,14 +327,14 @@ int getfilefssectorsizeinformation(const char *progname, const char *filename)
     NTSTATUS status;
     IO_STATUS_BLOCK io;
 
-    status = ZwQueryVolumeInformationFile(fileHandle, &io, &ffssi, sizeof ffssi,
+    status = NtQueryVolumeInformationFile(fileHandle, &io, &ffssi, sizeof ffssi,
         FileFsSectorSizeInformation);
 
     switch (status) {
         case STATUS_SUCCESS:
             break;
         default:
-            (void)fprintf(stderr, "ZwQueryVolumeInformationFile() failed with 0x%lx\n", (long)status);
+            (void)fprintf(stderr, "NtQueryVolumeInformationFile() failed with 0x%lx\n", (long)status);
             res = EXIT_FAILURE;
             goto done;
     }
@@ -411,14 +412,14 @@ int getfilefssizeinformation(const char *progname, const char *filename)
     NTSTATUS status;
     IO_STATUS_BLOCK io;
 
-    status = ZwQueryVolumeInformationFile(fileHandle, &io, &ffsi, sizeof(ffsi),
+    status = NtQueryVolumeInformationFile(fileHandle, &io, &ffsi, sizeof(ffsi),
         FileFsSizeInformation);
 
     switch (status) {
         case STATUS_SUCCESS:
             break;
         default:
-            (void)fprintf(stderr, "ZwQueryVolumeInformationFile() failed with 0x%lx\n", (long)status);
+            (void)fprintf(stderr, "NtQueryVolumeInformationFile() failed with 0x%lx\n", (long)status);
             res = EXIT_FAILURE;
             goto done;
     }
@@ -442,7 +443,7 @@ done:
     (void)CloseHandle(fileHandle);
     return res;
 }
-#endif /* NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE */
+#endif /* NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE */
 
 
 static
@@ -963,7 +964,7 @@ done:
 NTSYSAPI
 NTSTATUS
 NTAPI
-ZwQueryEaFile(
+NtQueryEaFile(
   IN HANDLE FileHandle,
   OUT PIO_STATUS_BLOCK IoStatusBlock,
   OUT PVOID Buffer,
@@ -1007,7 +1008,7 @@ int get_nfs3attr(const char *progname, const char *filename)
     fgeai_buf.fgeai.EaNameLength = EA_NFSV3ATTRIBUTES_LEN;
     (void)strcpy(fgeai_buf.fgeai.EaName, EA_NFSV3ATTRIBUTES);
 
-    status = ZwQueryEaFile(fileHandle, &io,
+    status = NtQueryEaFile(fileHandle, &io,
         &ffeai_buf.ffeai, sizeof(ffeai_buf), TRUE,
         &fgeai_buf.fgeai, sizeof(fgeai_buf), NULL, TRUE);
 
@@ -1019,7 +1020,7 @@ int get_nfs3attr(const char *progname, const char *filename)
             res = EXIT_FAILURE;
             goto done;
         default:
-            (void)fprintf(stderr, "ZwQueryEaFile() failed with 0x%lx\n", (long)status);
+            (void)fprintf(stderr, "NtQueryEaFile() failed with 0x%lx\n", (long)status);
             res = EXIT_FAILURE;
             goto done;
     }
@@ -1354,7 +1355,7 @@ int get_nfssymlinktargetname(const char *progname, const char *filename)
     request.ea.EaNameLength = EA_NFSSYMLINKTARGETNAME_LEN;
     (void)memcpy(request.ea.EaName, EA_NFSSYMLINKTARGETNAME, EA_NFSSYMLINKTARGETNAME_LEN+1);
 
-    status = ZwQueryEaFile(h,
+    status = NtQueryEaFile(h,
         &io,output,sizeof(output),
         TRUE,
         &request.ea,
@@ -1363,7 +1364,7 @@ int get_nfssymlinktargetname(const char *progname, const char *filename)
         TRUE);
     if (status < 0) {
         (void)fprintf(stderr,
-            "%s: ZwQueryEaFile('%s', '%s') failed, ntstatus=0x%lx\n",
+            "%s: NtQueryEaFile('%s', '%s') failed, ntstatus=0x%lx\n",
             progname, filename, EA_NFSSYMLINKTARGETNAME,
             (long)status);
         (void)CloseHandle(h);
@@ -1795,7 +1796,7 @@ typedef struct _FILE_NETWORK_PHYSICAL_NAME_INFORMATION {
 NTSYSAPI
 NTSTATUS
 NTAPI
-ZwQueryInformationFile(
+NtQueryInformationFile(
     _In_ HANDLE FileHandle,
     _Out_ PIO_STATUS_BLOCK IoStatusBlock,
     _Out_writes_bytes_(Length) PVOID FileInformation,
@@ -1833,7 +1834,7 @@ int get_filenetworkphysicalnameinfo(const char *progname, const char *filename)
         return EXIT_FAILURE;
     }
 
-    status = ZwQueryInformationFile(fileHandle,
+    status = NtQueryInformationFile(fileHandle,
         &iostatus,
         fnpni,
         (sizeof(FILE_NETWORK_PHYSICAL_NAME_INFORMATION)+sizeof(wchar_t)*FNPNI_MAXCHARS),
@@ -2476,10 +2477,10 @@ void usage(void)
         "getuniversalname_remotenameinfo|"
         "getvolumeinfo|"
         "getfinalpath|"
-#ifdef NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE
+#ifdef NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE
         "getfilefssectorsizeinformation|"
         "getfilefssizeinformation|"
-#endif /* NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE */
+#endif /* NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE */
         "filebasicinfo|"
         "fileexinfostandard|"
         "filestandardinfo|"
@@ -2538,14 +2539,14 @@ int main(int ac, char *av[])
     else if (!strcmp(subcmd, "getfinalpath")) {
         return getfinalpath(av[0], av[2]);
     }
-#ifdef NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE
+#ifdef NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE
     else if (!strcmp(subcmd, "getfilefssectorsizeinformation")) {
         return getfilefssectorsizeinformation(av[0], av[2]);
     }
     else if (!strcmp(subcmd, "getfilefssizeinformation")) {
         return getfilefssizeinformation(av[0], av[2]);
     }
-#endif /* NTDLL_HAS_ZWQUERYVOLUMEINFORMATIONFILE */
+#endif /* NTDLL_HAS_NTQUERYVOLUMEINFORMATIONFILE */
     else if (!strcmp(subcmd, "filebasicinfo")) {
         return get_file_basic_info(av[0], av[2]);
     }
