@@ -852,7 +852,7 @@ NTSTATUS marshal_nfs41_duplicatedata(
 NTSTATUS unmarshal_nfs41_duplicatedata(
     nfs41_updowncall_entry *cur,
     const unsigned char *restrict *restrict buf);
-void nfs41_remove_offloadcontext_for_fobx(
+void nfs41_remove_offloadcontexts_for_fobx(
     IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN PMRX_FOBX pFobx);
 NTSTATUS marshal_nfs41_queryidmapinfo(

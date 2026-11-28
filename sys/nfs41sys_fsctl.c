@@ -1077,12 +1077,15 @@ typedef struct _offloadcontext_entry
 } offloadcontext_entry;
 
 
-void nfs41_remove_offloadcontext_for_fobx(
+void nfs41_remove_offloadcontexts_for_fobx(
     IN PNFS41_DEVICE_EXTENSION restrict DevExt,
     IN PMRX_FOBX pFobx)
 {
     PLIST_ENTRY pEntry;
-    offloadcontext_entry *cur, *found = NULL;
+    offloadcontext_entry *cur, *found;
+
+again:
+    found = NULL;
 
     ExAcquireFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
 
@@ -1101,7 +1104,7 @@ void nfs41_remove_offloadcontext_for_fobx(
     }
 
     if (found) {
-        DbgP("nfs41_remove_offloadcontext_for_fobx(pFobx=0x%p): "
+        DbgP("nfs41_remove_offloadcontexts_for_fobx(pFobx=0x%p): "
             "removing found=0x%p\n",
             pFobx,
             found);
@@ -1117,6 +1120,7 @@ void nfs41_remove_offloadcontext_for_fobx(
         ExReleaseResourceLite(&found->resource);
         ExDeleteResourceLite(&found->resource);
         RxFreePool(found);
+        goto again;
     }
 
     ExReleaseFastMutexUnsafe(&DevExt->offloadcontextlist.lock);

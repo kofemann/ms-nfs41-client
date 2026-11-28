@@ -1745,13 +1745,14 @@ nfs41_CleanupFobx(
 #endif /* DEBUG_CLOSE */
 
     /*
-     * Remove offloadcontext before the |NFS41_SYSOP_CLEANUP_FOBX| upcall
+     * Remove all offloadcontexts before the |NFS41_SYSOP_CLEANUP_FOBX|
+     * upcall (one FOBX can have multiple offload contexts).
      *
      * FIXME: |FSCTL_OFFLOAD_WRITE| specfifies |STATUS_FILE_CLOSED|
      * which should be used if the file is getting closed, or using a
      * |STORAGE_OFFLOAD_TOKEN| for a file which is no longer open
      */
-    nfs41_remove_offloadcontext_for_fobx(DevExt, Fobx);
+    nfs41_remove_offloadcontexts_for_fobx(DevExt, Fobx);
 
     status = nfs41_UpcallCreate(DevExt,
         NFS41_SYSOP_CLEANUP_FOBX,
