@@ -316,4 +316,53 @@ pw groupmod cygwingrp1 -m ced
 pw groupmod cygwingrp2 -m ced
 pw groupmod cygwingrp_withspace5 -m ced
 
+
+#
+# NetApp ONTAP 9 NFSv4.1 server setup
+# (tested with NetApp Release 9.19.1P2)
+#
+version
+system license show -package nfs
+
+vserver create -vserver svm1 -rootvolume svm1_root -rootvolume-security-style mixed -language C.UTF-8
+vserver modify -vserver svm1 -allowed-protocols nfs
+vserver modify -vserver svm1 -storage-limit 64GB
+
+vserver nfs create -vserver svm1 -access true -v3 disabled -v4.0 disabled -v4.1 enabled -v4.2 enabled -tcp enabled -udp disabled -v4-id-domain global.loc -v4-numeric-ids disable
+vserver nfs modify -vserver svm1 -v4.0-acl disabled -v4.0-read-delegation disabled -v4.0-write-delegation disabled -v4.1-acl enabled -v4.1-read-delegation enabled -v4.1-write-delegation enabled -v4.1-pnfs disabled
+
+network interface create -vserver svm1 -lif svm1_nfs_lif1 -address 10.49.202.248 -netmask 255.255.255.0 -status-admin up
+network route create -vserver svm1 -destination 0.0.0.0/0 -gateway 10.49.202.1
+
+volume modify -vserver svm1 -volume svm1_root -state online -security-style mixed -policy default
+
+
+vserver export-policy rule create -vserver svm1 -policyname default -ruleindex 1 -protocol nfs4 -clientmatch 0.0.0.0/0 -rorule sys -rwrule sys -superuser sys
+
+vserver services name-service ns-switch modify -vserver svm1 -database passwd -sources files
+vserver services name-service ns-switch modify -vserver svm1 -database group -sources files
+
+vserver services name-service unix-group create -vserver svm1 -name rmainz -id 1616
+vserver services name-service unix-group create -vserver svm1 -name swulsch -id 1818
+vserver services name-service unix-group create -vserver svm1 -name None -id 197121
+vserver services name-service unix-group create -vserver svm1 -name cygwingrp1 -id 197611
+vserver services name-service unix-group create -vserver svm1 -name cygwingrp2 -id 197612
+vserver services name-service unix-group create -vserver svm1 -name Domain_Users -id 1049089
+
+vserver services name-service unix-user create -vserver svm1 -user rmainz -id 1616 -primary-gid 1616
+vserver services name-service unix-user create -vserver svm1 -user swulsch -id 1818 -primary-gid 1818
+
+vserver services name-service unix-group adduser -vserver svm1 -name None -username rmainz
+vserver services name-service unix-group adduser -vserver svm1 -name None -username swulsch
+vserver services name-service unix-group adduser -vserver svm1 -name cygwingrp1 -username rmainz
+vserver services name-service unix-group adduser -vserver svm1 -name cygwingrp1 -username swulsch
+vserver services name-service unix-group adduser -vserver svm1 -name cygwingrp2 -username rmainz
+vserver services name-service unix-group adduser -vserver svm1 -name cygwingrp2 -username swulsch
+vserver services name-service unix-group adduser -vserver svm1 -name Domain_Users -username rmainz
+vserver services name-service unix-group adduser -vserver svm1 -name Domain_Users -username swulsch
+
+vserver show -vserver svm1 -instance
+vserver nfs status -vserver svm1
+vserver nfs show -vserver svm1 -instance
+
 # EOF.
