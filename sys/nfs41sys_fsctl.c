@@ -1071,15 +1071,15 @@ typedef struct _offloadcontext_entry
      */
     ERESOURCE               resource;
     STORAGE_OFFLOAD_TOKEN   token;
-    PMRX_SRV_OPEN           src_srvopen;
+    PMRX_FOBX               src_fobx;
     ULONGLONG               src_fileoffset;
     ULONGLONG               src_length;
 } offloadcontext_entry;
 
 
-void nfs41_remove_offloadcontext_for_srvopen(
+void nfs41_remove_offloadcontext_for_fobx(
     IN PNFS41_DEVICE_EXTENSION restrict DevExt,
-    IN PMRX_SRV_OPEN pSrvopen)
+    IN PMRX_FOBX pFobx)
 {
     PLIST_ENTRY pEntry;
     offloadcontext_entry *cur, *found = NULL;
@@ -1090,7 +1090,7 @@ void nfs41_remove_offloadcontext_for_srvopen(
     while (!IsListEmpty(&DevExt->offloadcontextlist.head)) {
         cur = (offloadcontext_entry *)CONTAINING_RECORD(pEntry,
             offloadcontext_entry, next);
-        if (cur->src_srvopen == pSrvopen) {
+        if (cur->src_fobx == pFobx) {
             found = cur;
             break;
         }
@@ -1101,26 +1101,22 @@ void nfs41_remove_offloadcontext_for_srvopen(
     }
 
     if (found) {
-        DbgP("nfs41_remove_offloadcontext_for_srvopen(pSrvopen=0x%p): "
+        DbgP("nfs41_remove_offloadcontext_for_fobx(pFobx=0x%p): "
             "removing found=0x%p\n",
-            pSrvopen,
+            pFobx,
             found);
 
-        /* Wait for any shared access in |nfs41_OffloadWrite()| to finish */
+        /*
+         * Wait for any shared access in |nfs41_OffloadWrite()|
+         * to finish while holding the list lock, so no new shared
+         * access can be obtained before the entry is unlinked.
+         */
         (void)ExAcquireResourceExclusiveLite(&found->resource, TRUE);
-        ExReleaseResourceLite(&found->resource);
-
         RemoveEntryList(&found->next);
-
-        (void)ExDeleteResourceLite(&found->resource);
+        ExReleaseFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
+        ExReleaseResourceLite(&found->resource);
+        ExDeleteResourceLite(&found->resource);
         RxFreePool(found);
-    }
-    else {
-#ifdef DEBUG_FSCTL_OFFLOAD_READWRITE
-        DbgP("nfs41_remove_offloadcontext_for_srvopen(pSrvopen=0x%p): "
-            "Nothing found.\n",
-            pSrvopen);
-#endif /* DEBUG_FSCTL_OFFLOAD_READWRITE */
     }
 
     ExReleaseFastMutexUnsafe(&DevExt->offloadcontextlist.lock);
@@ -1249,7 +1245,7 @@ NTSTATUS nfs41_OffloadRead(
     *((USHORT *)(&oce->token.TokenIdLength[0])) =
         STORAGE_OFFLOAD_TOKEN_ID_LENGTH;
     *((void **)(&oce->token.Token[0])) = oce;
-    oce->src_srvopen = RxContext->pRelevantSrvOpen;
+    oce->src_fobx = RxContext->pFobx;
     oce->src_fileoffset = ori->FileOffset;
     oce->src_length = ori->CopyLength;
 
@@ -1422,14 +1418,14 @@ NTSTATUS nfs41_OffloadWrite(
     }
 
     PNFS41_SRV_OPEN src_nfs41_srvopen =
-        NFS41GetSrvOpenExtension(src_oce->src_srvopen);
+        NFS41GetSrvOpenExtension(src_oce->src_fobx->pSrvOpen);
 
     /*
-     * Note that |src_oce->src_srvopen->pFcb == RxContext->pFcb| works because
+     * Note that |src_oce->src_fobx->pSrvOpen->pFcb == RxContext->pFcb| works because
      * |RxAcquireExclusiveFcbResourceInMRx()| allows recursive locking
      */
 
-    status = RxAcquireExclusiveFcbResourceInMRx(src_oce->src_srvopen->pFcb);
+    status = RxAcquireExclusiveFcbResourceInMRx(src_oce->src_fobx->pSrvOpen->pFcb);
     if (!NT_SUCCESS(status)) {
         DbgP("nfs41_OffloadWrite: "
             "RxAcquireExclusiveFcbResourceInMRx() failed, status=0x%lx\n",
@@ -1456,8 +1452,8 @@ NTSTATUS nfs41_OffloadWrite(
      * the same location where the COPY should do it's work.
      */
     DbgP("nfs41_OffloadWrite: flushing src file '%wZ'\n",
-        src_oce->src_srvopen->pAlreadyPrefixedName);
-    (void)RxFlushFcbInSystemCache((PFCB)src_oce->src_srvopen->pFcb, TRUE);
+        src_oce->src_fobx->pSrvOpen->pAlreadyPrefixedName);
+    (void)RxFlushFcbInSystemCache((PFCB)src_oce->src_fobx->pSrvOpen->pFcb, TRUE);
 
     DbgP("nfs41_OffloadWrite: flush+purge dest file '%wZ'\n",
         RxContext->pRelevantSrvOpen->pAlreadyPrefixedName);
@@ -1511,7 +1507,7 @@ NTSTATUS nfs41_OffloadWrite(
 
 out:
     if (src_fcb_locked_exclusive) {
-        RxReleaseFcbResourceInMRx(src_oce->src_srvopen->pFcb);
+        RxReleaseFcbResourceInMRx(src_oce->src_fobx->pSrvOpen->pFcb);
     }
 
     if (dest_fcb_locked_exclusive) {
