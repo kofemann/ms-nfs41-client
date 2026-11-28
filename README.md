@@ -265,8 +265,8 @@ NFSv4.2/NFSv4.1 filesystem driver for Windows 10/11 & Windows Server
 
 - Software compatibility:
 
-  - Any NFSv4.2/NFSv4.1 server (Linux, Solaris, Illumos, FreeBSD, nfs4j,
-    NFS Ganesha, …)
+  - Any NFSv4.2/NFSv4.1 server (Linux, FreeBSD, Solaris, Illumos, NetApp
+    ONTAP, nfs4j, NFS Ganesha, …)
 
   - All tools from Cygwin/MSYS2/MinGW
 
@@ -879,6 +879,8 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
   Status:
 
   - FreeBSD ≥14.3 nfsd: Works
+
+  - NetApp ONTAP 9: Works
 
   - NFS-Ganesha NFS server: Works
 
