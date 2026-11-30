@@ -3,7 +3,7 @@
 #
 # MIT License
 #
-# Copyright (c) 2024 Roland Mainz <roland.mainz@nrubsig.org>
+# Copyright (c) 2024-2026 Roland Mainz <roland.mainz@nrubsig.org>
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -131,7 +131,7 @@ function main
 	cmdline="${ fstabentries2nfs_mount_lines c.fstab_entries ; }"
 
 	#
-	# FIXME: We should wait until nfsd*.exe is
+	# FIXME: We should wait until nfsclientdaemon.exe is
 	# running
 	#
 

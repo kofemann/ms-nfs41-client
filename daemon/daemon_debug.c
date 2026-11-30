@@ -43,11 +43,11 @@ void set_debug_level(int level) { g_debug_level = level; }
 static FILE *dlog_file;
 static FILE *elog_file;
 
-#ifndef STANDALONE_NFSD
+#ifndef STANDALONE_NFSCLIENTDAEMON
 void open_log_files()
 {
-    const char dfile[] = "nfsddbg.log";
-    const char efile[] = "nfsderr.log";
+    const char dfile[] = "nfsclientdaemondbg.log";
+    const char efile[] = "nfsclientdaemonerr.log";
     const char mode[] = "w";
     DWORD lasterr;
 

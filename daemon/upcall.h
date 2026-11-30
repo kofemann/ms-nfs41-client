@@ -29,7 +29,7 @@
 #include "nfs41_driver.h"
 #include "from_kernel.h"
 
-#define NFSD_VERSION_MISMATCH 116
+#define NFSCLIENTDAEMON_VERSION_MISMATCH 116
 
 /* structures for upcall arguments */
 typedef struct __mount_upcall_args {

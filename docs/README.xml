@@ -666,7 +666,7 @@ cp /lib/msnfs41client/cygwin_idmapper.ksh /etc/msnfs41client/cygwin_idmapper.ksh
               <para>Notes:
                 <itemizedlist>
                   <listitem>
-                    <para>requires "Administrator" account, and one nfsd client daemon is used for all users on a machine.</para>
+                    <para>requires "Administrator" account, and one nfs client daemon is used for all users on a machine.</para>
                   </listitem>
                   <listitem>
                     <para>The "ms-nfs41-client-service" service is installed by default as "enabled" and therefore does not require a "manual" start (e.g., <command>$ sc start ms-nfs41-client-service #</command>)</para>
@@ -675,7 +675,7 @@ cp /lib/msnfs41client/cygwin_idmapper.ksh /etc/msnfs41client/cygwin_idmapper.ksh
                     <para>DOS devices are virtualised per LSA Logon, so each Logon needs to do a separate <command>nfs_mount.exe</command> to mount a NFSv4 share. The exception are mounts created by user "SYSTEM", such mounts are available to all users/logons. (see <command>PsExec</command> or function "su_system" in <filename>msnfs41client.bash</filename> how to run a process as user "SYSTEM")</para>
                   </listitem>
                   <listitem>
-                    <para><command>nfsd.exe</command> will run as user "SYSTEM", but will do user impersonation for each request</para>
+                    <para><command>nfsclientdaemon.exe</command> will run as user "SYSTEM", but will do user impersonation for each request</para>
                   </listitem>
                   <listitem>
                     <para>stopping the service will NOT unmount filesystems, and due to a bug a reboot is required to restart and mount any NFSv4 filesystems again</para>
@@ -700,7 +700,7 @@ cp /lib/msnfs41client/cygwin_idmapper.ksh /etc/msnfs41client/cygwin_idmapper.ksh
                   </listitem>
                   <listitem>
                     <para>Start service automatically (default):</para>
-                    <para>(<command>nfsd.exe</command> will be started automagically, but mounts are not restored):</para>
+                    <para>(<command>nfsclientdaemon.exe</command> will be started automagically, but mounts are not restored):</para>
                     <programlisting>$ /sbin/msnfs41client enableautostartservices</programlisting>
                   </listitem>
                   <listitem>
@@ -853,7 +853,7 @@ $ mount -t drvfs '\\10.49.202.230@NFS@2049\bigdisk' /mnt/bigdisk</programlisting
               <programlisting>powershell -Command 'Set-MpPreference -DisableRealtimeMonitoring 1'</programlisting>
             </listitem>
             <listitem>
-              <para>Option 2: Add "<filename>nfsd.exe</filename>", "<filename>ksh93.exe</filename>", "<filename>bash.exe</filename>", "<filename>git.exe</filename>" and other offending commands to the process name whitelist.</para>
+              <para>Option 2: Add "<filename>nfsclientdaemon.exe</filename>", "<filename>ksh93.exe</filename>", "<filename>bash.exe</filename>", "<filename>git.exe</filename>" and other offending commands to the process name whitelist.</para>
             </listitem>
           </itemizedlist>
         </para>
@@ -897,7 +897,7 @@ A::EVERYONE@:rtcy</programlisting>
       <listitem>
         <para><filename>nfs_mount.exe</filename> vs. reserved ports:
         By default the NFSv4 server on Solaris, Illumos, FreeBSD, Linux etc. only accepts connections if the NFSv4 client uses a "privileged (TCP) port",
-        i.e. is using a TCP port number &lt;1024. If <filename>nfsd.exe</filename> is started without the Windows
+        i.e. is using a TCP port number &lt;1024. If <filename>nfsclientdaemon.exe</filename> is started without the Windows
         privilege to use reserved ports, then a mount attempt can fail.</para>
         <para>This can be worked around on the NFSv4 server side - on Linux using the <literal>insecure</literal>
         export option in <filename>/etc/exports</filename>, on Solaris/Illumos using export option <literal>resvport</literal>
@@ -929,7 +929,7 @@ A::EVERYONE@:rtcy</programlisting>
         <para>The kernel driver ("<filename>nfs41_driver.sys</filename>") does not yet have a cryptographic signature for SecureBoot - which means it will only work if SecureBoot is turned off (otherwise <command>$ /sbin/msnfs41client install #</command> will FAIL!).</para>
       </listitem>
       <listitem>
-        <para>If <filename>nfsd.exe</filename> crashes or gets killed, the only safe way to run it again requires a reboot.</para>
+        <para>If <filename>nfsclientdaemon.exe</filename> crashes or gets killed, the only safe way to run it again requires a reboot.</para>
       </listitem>
       <listitem>
         <para>Attribute caching is too aggressive.</para>
@@ -938,7 +938,7 @@ A::EVERYONE@:rtcy</programlisting>
         <para>Caching in the kernel does not always work. For example <command>$ tail -f ... #</command> does not not see new data. Workaround: Use GNU tail'S <command>$ tail --follow=name ... #</command> Working theory is that this is related to FCB caching, see <literal>|FCB_STATE_FILESIZECACHEING_ENABLED|</literal>, as the <filename>nfs41_driver.sys</filename> kernel module does not see the <literal>|stat()|</literal> syscalls. But <command>$ tail -f ... #</command> always works for a moment if something else opens the same file.</para>
       </listitem>
       <listitem>
-        <para>Unmounting and then mounting the same filesystem causes issues as the name cache in <command>nfsd*.exe</command> is not flushed on unmount, including leftover delegations.</para>
+        <para>Unmounting and then mounting the same filesystem causes issues as the name cache in <command>nfsclientdaemon*.exe</command> is not flushed on unmount, including leftover delegations.</para>
       </listitem>
       <listitem>
         <para><literal>krb5p</literal> security with AES keys do not work against the linux server, as it does not support gss krb5 v2 tokens with rotated data.</para>
@@ -947,7 +947,7 @@ A::EVERYONE@:rtcy</programlisting>
         <para>When recovering opens and locks outside of the server's grace period, client does not check whether the file has been modified by another client.</para>
       </listitem>
       <listitem>
-        <para>If <filename>nfsd.exe</filename> is restarted while a drive is mapped, that drive needs to be remounted before further use.</para>
+        <para>If <filename>nfsclientdaemon.exe</filename> is restarted while a drive is mapped, that drive needs to be remounted before further use.</para>
       </listitem>
       <listitem>
         <para>Does not allow renaming a file on top of an existing open file. Connectathon's special test <literal>op_ren</literal> has been commented out.</para>
@@ -1020,7 +1020,7 @@ Datei befindet. Versuchen Sie, die Datei woanders zu speichern.</programlisting>
     <itemizedlist>
       <listitem>
         <para>Debug level of NFS Client daemon:</para>
-        <para><filename>nfsd.exe</filename> has the <literal>-d</literal> option to set a level for debug output. Edit <filename>/sbin/msnfs41client</filename> to set the <literal>"-d"</literal> option.</para>
+        <para><filename>nfsclientdaemon.exe</filename> has the <literal>-d</literal> option to set a level for debug output. Edit <filename>/sbin/msnfs41client</filename> to set the <literal>"-d"</literal> option.</para>
       </listitem>
       <listitem>
         <para>Viewing kernel debug output:</para>

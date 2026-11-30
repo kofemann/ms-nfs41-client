@@ -517,7 +517,7 @@ NFS server side.
 
 - Notes:
 
-  - requires "Administrator" account, and one nfsd client daemon is used
+  - requires "Administrator" account, and one nfs client daemon is used
     for all users on a machine.
 
   - The "ms-nfs41-client-service" service is installed by default as
@@ -530,8 +530,8 @@ NFS server side.
     users/logons. (see `PsExec` or function "su_system" in
     `msnfs41client.bash` how to run a process as user "SYSTEM")
 
-  - `nfsd.exe` will run as user "SYSTEM", but will do user impersonation
-    for each request
+  - `nfsclientdaemon.exe` will run as user "SYSTEM", but will do user
+    impersonation for each request
 
   - stopping the service will NOT unmount filesystems, and due to a bug
     a reboot is required to restart and mount any NFSv4 filesystems
@@ -553,8 +553,8 @@ NFS server side.
 
   - Start service automatically (default):
 
-    (`nfsd.exe` will be started automagically, but mounts are not
-    restored):
+    (`nfsclientdaemon.exe` will be started automagically, but mounts are
+    not restored):
 
         $ /sbin/msnfs41client enableautostartservices
 
@@ -719,8 +719,9 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
 
         powershell -Command 'Set-MpPreference -DisableRealtimeMonitoring 1'
 
-  - Option 2: Add "`nfsd.exe`", "`ksh93.exe`", "`bash.exe`", "`git.exe`"
-    and other offending commands to the process name whitelist.
+  - Option 2: Add "`nfsclientdaemon.exe`", "`ksh93.exe`", "`bash.exe`",
+    "`git.exe`" and other offending commands to the process name
+    whitelist.
 
 - performance: Use `vmxnet3` in VMware to improve performance
 
@@ -760,8 +761,8 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
 - `nfs_mount.exe` vs. reserved ports: By default the NFSv4 server on
   Solaris, Illumos, FreeBSD, Linux etc. only accepts connections if the
   NFSv4 client uses a "privileged (TCP) port", i.e. is using a TCP port
-  number \<1024. If `nfsd.exe` is started without the Windows privilege
-  to use reserved ports, then a mount attempt can fail.
+  number \<1024. If `nfsclientdaemon.exe` is started without the Windows
+  privilege to use reserved ports, then a mount attempt can fail.
 
   This can be worked around on the NFSv4 server side - on Linux using
   the `insecure` export option in `/etc/exports`, on Solaris/Illumos
@@ -796,8 +797,8 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
   if SecureBoot is turned off (otherwise
   `$ /sbin/msnfs41client install #` will FAIL!).
 
-- If `nfsd.exe` crashes or gets killed, the only safe way to run it
-  again requires a reboot.
+- If `nfsclientdaemon.exe` crashes or gets killed, the only safe way to
+  run it again requires a reboot.
 
 - Attribute caching is too aggressive.
 
@@ -810,8 +811,8 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
   else opens the same file.
 
 - Unmounting and then mounting the same filesystem causes issues as the
-  name cache in `nfsd*.exe` is not flushed on unmount, including
-  leftover delegations.
+  name cache in `nfsclientdaemon*.exe` is not flushed on unmount,
+  including leftover delegations.
 
 - `krb5p` security with AES keys do not work against the linux server,
   as it does not support gss krb5 v2 tokens with rotated data.
@@ -820,8 +821,8 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
   client does not check whether the file has been modified by another
   client.
 
-- If `nfsd.exe` is restarted while a drive is mapped, that drive needs
-  to be remounted before further use.
+- If `nfsclientdaemon.exe` is restarted while a drive is mapped, that
+  drive needs to be remounted before further use.
 
 - Does not allow renaming a file on top of an existing open file.
   Connectathon's special test `op_ren` has been commented out.
@@ -902,8 +903,8 @@ Within WSL mount UNC path returned by `/sbin/nfs_mount`
 
 - Debug level of NFS Client daemon:
 
-  `nfsd.exe` has the `-d` option to set a level for debug output. Edit
-  `/sbin/msnfs41client` to set the `"-d"` option.
+  `nfsclientdaemon.exe` has the `-d` option to set a level for debug
+  output. Edit `/sbin/msnfs41client` to set the `"-d"` option.
 
 - Viewing kernel debug output:
 

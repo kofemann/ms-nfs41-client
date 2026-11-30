@@ -890,7 +890,7 @@ int nfs41_delegation_recall(
 
     /* the callback thread can't make rpc calls, so spawn a separate thread */
     if (_beginthreadex(NULL,
-        NFSD_THREAD_STACK_SIZE,
+        NFSCLIENTDAEMON_THREAD_STACK_SIZE,
         delegation_recall_thread,
         args,
         0,
@@ -1047,7 +1047,7 @@ int nfs41_client_delegation_recall_any(
         args->truncate = FALSE;
 
         thread = (HANDLE)_beginthreadex(NULL,
-            NFSD_THREAD_STACK_SIZE,
+            NFSCLIENTDAEMON_THREAD_STACK_SIZE,
             delegation_recall_thread,
             args,
             0,

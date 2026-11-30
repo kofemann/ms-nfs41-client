@@ -27,7 +27,7 @@ FUNCTIONS:
 #endif /* !_CRT_STDIO_ISO_WIDE_SPECIFIERS */
 
 #include <windows.h>
-#ifndef STANDALONE_NFSD
+#ifndef STANDALONE_NFSCLIENTDAEMON
 #include <stdio.h>
 #include <stdlib.h>
 #include <process.h>

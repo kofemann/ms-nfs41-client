@@ -443,7 +443,7 @@ subcmd_popen_context *subcmd_popen(const char *command)
     /*
      * gisburn: fixme: Currently |CreatePipe()| can fail with
      * |ERROR_BAD_IMPERSONATION_LEVEL|/|1346| for user
-     * "SYSTEM" if nfsd(|debug).exe tries to impersonate
+     * "SYSTEM" if nfsclientdaemon.exe tries to impersonate
      * user "SYSTEM" while running as normal user.
      */
     SECURITY_DESCRIPTOR sd;

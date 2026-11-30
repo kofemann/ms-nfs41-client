@@ -355,9 +355,9 @@ NTSTATUS handle_upcall(
      * ntdll!NtDeviceIoControlFile+0x14
      * KERNELBASE!DeviceIoControl+0x6b
      * KERNEL32!DeviceIoControlImplementation+0x81
-     * nfsd_debug+0xc7b14
-     * nfsd_debug+0xc79fb
-     * nfsd_debug+0x171e80
+     * nfsclientdaemon+0xc7b14
+     * nfsclientdaemon+0xc79fb
+     * nfsclientdaemon+0x171e80
      * KERNEL32!BaseThreadInitThunk+0x14
      * ntdll!RtlUserThreadStart+0x21
      * ---- snip ----

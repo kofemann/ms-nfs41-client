@@ -684,7 +684,7 @@ NPAddConnection3(
      * where multiple slashes somehow prevent Windows
      * from looking up the path from the device letter
      * (e.g. device letter does not show up in /cygdrive/).
-     * nfsd_daemon will still see the full path with all backslashes
+     * nfsclientdaemon will still see the full path with all backslashes
      * (e.g. "msg=mount(hostport='derfwnb4966_ipv4@NFS@2049',
      * path='\\\\\\\\\net_tmpfs2\\test2')"
      */

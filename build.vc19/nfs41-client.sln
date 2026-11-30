@@ -11,7 +11,7 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "nfs41_np", "nfs41_np\nfs41_
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "nfs41_driver", "nfs41_driver\nfs41_driver.vcxproj", "{78E2A6FE-05E7-40F8-AE1E-29BC3C307859}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "nfsd", "nfsd\nfsd.vcxproj", "{FAE57101-F0EE-46CB-986D-E19A796693F7}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "nfsclientdaemon", "nfsclientdaemon\nfsclientdaemon.vcxproj", "{FAE57101-F0EE-46CB-986D-E19A796693F7}"
 	ProjectSection(ProjectDependencies) = postProject
 		{3B0A10FB-7CF3-4A91-9767-3BA6FEDE7FFE} = {3B0A10FB-7CF3-4A91-9767-3BA6FEDE7FFE}
 	EndProjectSection

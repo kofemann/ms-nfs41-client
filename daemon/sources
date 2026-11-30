@@ -1,5 +1,5 @@
 TARGETTYPE=PROGRAM
-TARGETNAME=nfsd
+TARGETNAME=nfsclientdaemon
 SOURCES=nfs41_daemon.c daemon_debug.c nfs41_ops.c nfs41_compound.c nfs41_xdr.c \
 	nfs41_server.c nfs41_client.c nfs41_superblock.c nfs41_session.c lookup.c \
 	mount.c open.c readwrite.c lock.c readdir.c getattr.c setattr.c upcall.c \
@@ -9,9 +9,9 @@ SOURCES=nfs41_daemon.c daemon_debug.c nfs41_ops.c nfs41_compound.c nfs41_xdr.c \
 UMTYPE=console
 USE_LIBCMT=1
 #USE_MSVCRT=1
-C_DEFINES=-DSTANDALONE_NFSD #-- use this for non-service nfsd
+C_DEFINES=-DSTANDALONE_NFSCLIENTDAEMON #-- use this for non-service nfsclientdaemon
 INCLUDES=..\sys;..\dll;..\libtirpc\tirpc
-# Use the following for "service" version of nfsd
+# Use the following for "service" version of nfsclientdaemon
 #TARGETLIBS=$(SDK_LIB_PATH)\ws2_32.lib $(SDK_LIB_PATH)\iphlpapi.lib \
 #        ..\libtirpc\src\obj$(BUILD_ALT_DIR)\*\libtirpc.lib \
 #		$(SDK_LIB_PATH)\kernel32.lib \

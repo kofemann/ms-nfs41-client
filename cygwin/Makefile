@@ -1,7 +1,7 @@
 #
 # ms-nfs41-client/cygwin/Makefile
 #
-# Simple (Cygwin) Makfile for quick&dirty nfsd.exe testing
+# Simple (Cygwin) Makfile for quick&dirty nfsclientdaemon.exe testing
 #
 # Written by Roland Mainz <roland.mainz@nrubsig.org>
 #
@@ -154,7 +154,7 @@ installdest_util: \
 	$(CYGWIN_MAKEFILE_DIR)/devel/msnfs41client.bash
 
 installdest32: \
-	$(VS_BUILD_DIR_I686)/nfsd.exe \
+	$(VS_BUILD_DIR_I686)/nfsclientdaemon.exe \
 	$(VS_BUILD_DIR_I686)/nfs_mount.exe \
 	$(VS_BUILD_DIR_I686)/nfs_install.exe \
 	$(VS_BUILD_DIR_I686)/nfsclientdctl.exe \
@@ -171,14 +171,14 @@ installdest32: \
 # installdest64: 32bit nfs41_np.dll is required to support 32bit
 # apps on 64bit Windows
 installdest64: \
-	$(VS_BUILD_DIR_X64)/nfsd.exe \
+	$(VS_BUILD_DIR_X64)/nfsclientdaemon.exe \
 	$(VS_BUILD_DIR_X64)/nfs_mount.exe \
 	$(VS_BUILD_DIR_X64)/nfs_install.exe \
 	$(VS_BUILD_DIR_X64)/nfsclientdctl.exe \
 	$(VS_BUILD_DIR_X64)/nfs41_driver.sys \
 	$(VS_BUILD_DIR_X64)/libtirpc.dll \
 	$(VS_BUILD_DIR_X64)/nfs41_np.dll \
-	$(VS_BUILD_DIR_ARM64)/nfsd.exe \
+	$(VS_BUILD_DIR_ARM64)/nfsclientdaemon.exe \
 	$(VS_BUILD_DIR_ARM64)/nfs_mount.exe \
 	$(VS_BUILD_DIR_ARM64)/nfs_install.exe \
 	$(VS_BUILD_DIR_ARM64)/nfsclientdctl.exe \
@@ -315,7 +315,7 @@ $(PROJECT_BASEDIR_DIR)/README.txt: $(PROJECT_BASEDIR_DIR)/README.html
 		"README.html" >"$(PROJECT_BASEDIR_DIR)/README.txt"
 
 #
-# clean destdir/, but only if nfsd*.exe does not use it right now
+# clean destdir/, but only if nfsclientdaemon*.exe does not use it right now
 #
 cleandest:
 	@if [[ "$$(ps -ef)" =~ "$(DESTDIR)" ]] ; then \

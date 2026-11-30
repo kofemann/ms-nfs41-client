@@ -204,7 +204,7 @@ function nfsclient_install
 	#
 
 	ln -f "${platform_dir}"/nfs41_driver.*		.
-	ln -f "${platform_dir}"/nfsd.*			.
+	ln -f "${platform_dir}"/nfsclientdaemon.*	.
 	ln -f "${platform_dir}"/nfs_install.*		.
 	ln -f "${platform_dir}"/nfs_mount.*		.
 	ln -f "${platform_dir}"/libtirpc.*		.
@@ -214,7 +214,7 @@ function nfsclient_install
 	ln -f "${platform_dir}/ucrtbased.dll"		.
 
 	# add hardlinks in /sbin
-	ln -f "nfsd".*				"../../sbin/."
+	ln -f "nfsclientdaemon".*		"../../sbin/."
 	ln -f "nfs_install".*			"../../sbin/."
 	ln -f "nfs_mount".*			"../../sbin/."
 	ln -f "libtirpc".*			"../../sbin/."
@@ -307,8 +307,8 @@ function nfsclient_install
 	od -t x4 <'/proc/registry/HKEY_LOCAL_MACHINE/SYSTEM/CurrentControlSet/Control/FileSystem/LongPathsEnabled'
 
 	# use the Win10 "SegmentHeap" (see https://www.blackhat.com/docs/us-16/materials/us-16-Yason-Windows-10-Segment-Heap-Internals.pdf)
-	regtool add '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfsd.exe'
-	regtool -i set '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfsd.exe/FrontEndHeapDebugOptions' 0x08
+	regtool add '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfsclientdaemon.exe'
+	regtool -i set '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfsclientdaemon.exe/FrontEndHeapDebugOptions' 0x08
 	regtool add '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfs_mount.exe'
 	regtool -i set '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfs_mount.exe/FrontEndHeapDebugOptions' 0x08
 	regtool add '/HKEY_LOCAL_MACHINE/SOFTWARE/Microsoft/Windows NT/CurrentVersion/Image File Execution Options/nfs_umount.exe'
@@ -433,7 +433,7 @@ function nfsclient_install
 	#
 	# check whether ksh93 works
 	# (The ms-nfs41-client cygwin idmapper uses ksh93 scripts for
-	# idmapping, and if ksh93 does not work properly nfsd*.exe
+	# idmapping, and if ksh93 does not work properly nfsclientdaemon*.exe
 	# will not work)
 	#
 	set +o xtrace
@@ -613,25 +613,25 @@ function nfsclient_waitfor_clientdaemon
 	for (( i=0 ; i < 120*4 ; i++ )) ; do
 		#
 		# '/proc/sys/BaseNamedObjects/nfs41_shared_memory' is created
-		# when nfsd*.exe starts
-		# Note that this file is not removed if nfsd*.exe exits,
+		# when nfsclientdaemon*.exe starts
+		# Note that this file is not removed if nfsclientdaemon*.exe exits,
 		# so we explicitly query tasklist too
 		#
 		if [[ -e '/proc/sys/BaseNamedObjects/nfs41_shared_memory' ]] ; then
-			if [[ "$(tasklist | grep -E 'nfsd(|_debug).exe')" != '' ]] ; then
+			if [[ "$(tasklist | grep -F 'nfsclientdaemon.exe')" != '' ]] ; then
 				break
 			fi
 		fi
 
 		# print message every 5 seconds
 		if (( i%(5*4) == 0 )) ; then
-			printf $"%s: Waiting for nfsd*.exe to start\n" "$0"
+			printf $"%s: Waiting for nfsclientdaemon.exe to start\n" "$0"
 		fi
 		sleep 0.25
 	done
 
 	if [[ -e '/proc/sys/BaseNamedObjects/nfs41_shared_memory' ]] ; then
-		if [[ "$(tasklist | grep -E 'nfsd(|_debug).exe')" != '' ]] ; then
+		if [[ "$(tasklist | grep -F 'nfsclientdaemon.exe')" != '' ]] ; then
 			return 0
 		fi
 	fi
@@ -664,8 +664,8 @@ function nfsclient_rundeamon
 	# gets printed correctly on a terminal
 	chcp.com 65001
 
-	typeset -a nfsd_args=(
-		'nfsd.exe'
+	typeset -a nfsclientdaemon_args=(
+		'nfsclientdaemon.exe'
 		'-debug'
 		'-d' '0'
 		'--cygwinroot'	"$(cygpath -w '/')"
@@ -685,13 +685,13 @@ function nfsclient_rundeamon
 	#
 
 	if false ; then
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'gdb'
 			'-ex=run'
 			'--args'
-			"${nfsd_args[@]}"
+			"${nfsclientdaemon_args[@]}"
 		)
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	elif false ; then
 		export _NT_ALT_SYMBOL_PATH="$(cygpath -w "$PWD");srv*https://msdl.microsoft.com/download/symbols"
 		#
@@ -701,19 +701,19 @@ function nfsclient_rundeamon
 		# - log all |malloc()|/|calloc()| calls:
 		# '-c' 'bp ucrtbase!malloc "kp; g" ; bp ucrtbased!_malloc_dbg "kp; g" ; bp ucrtbase!calloc "kp; g" ; bp ucrtbased!_calloc_dbg "kp; g" ; g'
 		#
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'cdb'
 			'-c' '!gflag +soe;sxe -c "kp;gn" *;.lines -e;g'
-			"$(cygpath -w "${sbinpath}/${nfsd_args[0]}")"
-			"${nfsd_args[@]:1}"
+			"$(cygpath -w "${sbinpath}/${nfsclientdaemon_args[0]}")"
+			"${nfsclientdaemon_args[@]:1}"
 		)
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	elif false ; then
 		#
-		# test nfsd.exe with Dr. Memory (version 2.6.2028 -- build 0)
+		# test nfsclientdaemon.exe with Dr. Memory (version 2.6.2028 -- build 0)
 		#
 		export _NT_ALT_SYMBOL_PATH="$(cygpath -w "${sbinpath}")"
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'drmemory.exe' \
 				'-batch'
 				'-brief'
@@ -735,28 +735,28 @@ function nfsclient_rundeamon
 				# disable leak checking for performance
 				'-no_check_leaks'
 				'--'
-				"$(cygpath -w "$(which "${nfsd_args[0]}")")"
-				"${nfsd_args[@]:1}"
+				"$(cygpath -w "$(which "${nfsclientdaemon_args[0]}")")"
+				"${nfsclientdaemon_args[@]:1}"
 				'--crtdbgmem' 'none'
 			)
 
-		# Killing DrMemory with <CTRL-C> does not terminate nfsd,
+		# Killing DrMemory with <CTRL-C> does not terminate nfsclientdaemon,
 		# so we have to do it ourselves
-		trap 'taskkill /F /IM nfsd.exe' SIGINT SIGTERM
+		trap 'taskkill /F /IM nfsclientdaemon.exe' SIGINT SIGTERM
 
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	elif false ; then
 		typeset -i vsdiagnostics_id=50
 		VSDiagnostics \
 			start ${vsdiagnostics_id} \
-			"/launch:$(cygpath -w "${sbinpath}/nfsd.exe")" \
-			"/launchArgs:${nfsd_args[*]:1}" \
+			"/launch:$(cygpath -w "${sbinpath}/nfsclientdaemon.exe")" \
+			"/launchArgs:${nfsclientdaemon_args[*]:1}" \
 			"/loadConfig:$(cygpath -w "${vsdiagnostics_path}/AgentConfigs/CpuUsageHigh.json")"
-		printf $"#\n# use\n# $ %q stop %d /output:nfsd%d # to collect profiling data\n#\n" \
+		printf $"#\n# use\n# $ %q stop %d /output:nfsclientdaemon%d # to collect profiling data\n#\n" \
 			"$(which -a 'VSDiagnostics.exe')" \
 			"${vsdiagnostics_id}" "$$"
 	else
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	fi
 	return $?
 }
@@ -787,15 +787,15 @@ function nfsclient_system_rundeamon
 	# gets printed correctly on a terminal
 	chcp.com 65001
 
-	# make sure nfsd running as user "SYSTEM" can write
+	# make sure nfsclientdaemon running as user "SYSTEM" can write
 	# its log files to CWD
 	# We explicitly use the SID ("S-1-5-18") for user "SYSTEM",
 	# because the username can be localised, e.g.
 	# $'Syst\xc3\xa8me' for French Windows
 	icacls "$(cygpath -w "$PWD")" /grant '*S-1-5-18:(F)'
 
-	typeset -a nfsd_args=(
-		'nfsd.exe'
+	typeset -a nfsclientdaemon_args=(
+		'nfsclientdaemon.exe'
 		'-debug'
 		'-d' '0'
 		'--cygwinroot'	"$(cygpath -w '/')"
@@ -815,20 +815,20 @@ function nfsclient_system_rundeamon
 	#
 
 	if false ; then
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'gdb'
 			'-ex=run'
 			'--args'
-			"${nfsd_args[@]}"
+			"${nfsclientdaemon_args[@]}"
 		)
 
 		# run everything as su_system
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'su_system'
-			"${nfsd_args[@]}"
+			"${nfsclientdaemon_args[@]}"
 		)
 
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	elif false ; then
 		export _NT_ALT_SYMBOL_PATH="$(cygpath -w "${sbinpath}");srv*https://msdl.microsoft.com/download/symbols"
 		# - heap tests (eats lots of memory):
@@ -836,26 +836,26 @@ function nfsclient_system_rundeamon
 		# - log all |malloc()|/|calloc()| calls:
 		# '-c' 'bp ucrtbase!malloc "kp; g" ; bp ucrtbased!_malloc_dbg "kp; g" ; bp ucrtbase!calloc "kp; g" ; bp ucrtbased!_calloc_dbg "kp; g" ; g'
 		#
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'cdb'
 			'-c' '!gflag +soe;sxe -c "kp;gn" *;.lines -e;g'
-			"$(cygpath -w "${sbinpath}/${nfsd_args[0]}")"
-			"${nfsd_args[@]:1}"
+			"$(cygpath -w "${sbinpath}/${nfsclientdaemon_args[0]}")"
+			"${nfsclientdaemon_args[@]:1}"
 		)
 
 		# run everything as su_system
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'su_system'
-			"${nfsd_args[@]}"
+			"${nfsclientdaemon_args[@]}"
 		)
 
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	elif false ; then
 		#
-		# test nfsd.exe with Dr. Memory (version 2.6.0 -- build 0)
+		# test nfsclientdaemon.exe with Dr. Memory (version 2.6.0 -- build 0)
 		#
 		export _NT_ALT_SYMBOL_PATH="$(cygpath -w "${sbinpath}")"
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'drmemory.exe' \
 				'-batch'
 				'-brief'
@@ -877,41 +877,41 @@ function nfsclient_system_rundeamon
 				# disable leak checking for performance
 				'-no_check_leaks'
 				'--'
-				"$(cygpath -w "$(which "${nfsd_args[0]}")")"
-				"${nfsd_args[@]:1}"
+				"$(cygpath -w "$(which "${nfsclientdaemon_args[0]}")")"
+				"${nfsclientdaemon_args[@]:1}"
 				'--crtdbgmem' 'none'
 			)
 
 		# run everything as su_system
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'su_system'
-			"${nfsd_args[@]}"
+			"${nfsclientdaemon_args[@]}"
 		)
 
-		# Killing DrMemory with <CTRL-C> does not terminate nfsd,
+		# Killing DrMemory with <CTRL-C> does not terminate nfsclientdaemon,
 		# so we have to do it ourselves
-		trap 'taskkill /F /IM nfsd.exe' SIGINT SIGTERM
+		trap 'taskkill /F /IM nfsclientdaemon.exe' SIGINT SIGTERM
 
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	elif false ; then
 		typeset -i vsdiagnostics_id=50
 		# run everything as su_system
 		su_system VSDiagnostics \
 			start ${vsdiagnostics_id} \
-			"/launch:$(cygpath -w "${sbinpath}/nfsd.exe")" \
-			"/launchArgs:${nfsd_args[*]:1}" \
+			"/launch:$(cygpath -w "${sbinpath}/nfsclientdaemon.exe")" \
+			"/launchArgs:${nfsclientdaemon_args[*]:1}" \
 			"/loadConfig:$(cygpath -w "${vsdiagnostics_path}/AgentConfigs/CpuUsageHigh.json")"
-		printf $"#\n# use\n# $ %q stop %d /output:nfsd%d # to collect profiling data\n#\n" \
+		printf $"#\n# use\n# $ %q stop %d /output:nfsclientdaemon%d # to collect profiling data\n#\n" \
 			"$(which -a 'VSDiagnostics.exe')" \
 			"${vsdiagnostics_id}" "$$"
 	else
 		# run everything as su_system
-		nfsd_args=(
+		nfsclientdaemon_args=(
 			'su_system'
-			"${nfsd_args[@]}"
+			"${nfsclientdaemon_args[@]}"
 		)
 
-		"${nfsd_args[@]}"
+		"${nfsclientdaemon_args[@]}"
 	fi
 	return $?
 }
@@ -922,15 +922,15 @@ function attach_debugger_to_daemon
 	set -o xtrace
 	set -o errexit
 
-	typeset nfsd_winpid
+	typeset nfsclientdaemon_winpid
 	typeset dummy
 
 	export NT_ALT_SYMBOL_PATH="$(cygpath -w "${sbinpath}");srv*https://msdl.microsoft.com/download/symbols"
 
-	# Get Windows pid of nfsd.exe
-	read dummy nfsd_winpid < <(tasklist /FI "IMAGENAME eq nfsd.exe" /FO list | fgrep 'PID:')
+	# Get Windows pid of nfsclientdaemon.exe
+	read dummy nfsclientdaemon_winpid < <(tasklist /FI "IMAGENAME eq nfsclientdaemon.exe" /FO list | fgrep 'PID:')
 
-	cdb '-c' '!gflag +soe;sxe -c "kp;gn" *;.lines -e;g' -p ${nfsd_winpid}
+	cdb '-c' '!gflag +soe;sxe -c "kp;gn" *;.lines -e;g' -p ${nfsclientdaemon_winpid}
 
 	return $?
 }
@@ -984,7 +984,7 @@ function nfsclient_system_mount_globaldirs
 	set -o errexit
 
 	if ! nfsclient_waitfor_clientdaemon ; then
-		printf $"%s: nfsd*.exe not running.\n" "$0" 1>&2
+		printf $"%s: nfsclientdaemon*.exe not running.\n" "$0" 1>&2
 		return 1
 	fi
 
@@ -1150,7 +1150,7 @@ function main
 			;;
 		'run_deamon' | 'run_daemon')
 			#require_cmd 'cdb.exe' || (( numerr++ ))
-			require_cmd 'nfsd.exe' || (( numerr++ ))
+			require_cmd 'nfsclientdaemon.exe' || (( numerr++ ))
 			require_cmd 'nfs_mount.exe' || (( numerr++ ))
 			require_cmd 'nfs_globalmount.exe' || (( numerr++ ))
 			require_cmd 'ksh93.exe' || (( numerr++ ))
@@ -1165,7 +1165,7 @@ function main
 		'sys_run_deamon' | 'sys_run_daemon')
 			#require_cmd 'cdb.exe' || (( numerr++ ))
 			require_cmd 'PsExec.exe' || (( numerr++ ))
-			require_cmd 'nfsd.exe' || (( numerr++ ))
+			require_cmd 'nfsclientdaemon.exe' || (( numerr++ ))
 			require_cmd 'nfs_mount.exe' || (( numerr++ ))
 			require_cmd 'ksh93.exe' || (( numerr++ ))
 			# idmapper depends on getAccountName.exe

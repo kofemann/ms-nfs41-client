@@ -62,7 +62,7 @@ extern "C" {
 //// todo: change to desired strings
 ////
 // name of the executable
-#define SZAPPNAME            "nfsd"
+#define SZAPPNAME            "nfsclientdaemon"
 // internal name of the service
 #define SZSERVICENAME        "pnfs"
 // displayed name of the service
