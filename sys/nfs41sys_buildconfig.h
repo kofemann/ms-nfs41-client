@@ -37,6 +37,19 @@
  */
 #define NFS41_DRIVER_UPDOWNCALL_FASTPATH 1
 
+/*
+ * |NFS41_DRIVER_INTERCEPT_SET_SPARSE| - Intercept |FSCTL_SET_SPARSE|
+ * because the default RDBSS implemenation in |RxCommonFileSystemControl()|
+ * disables local buffering, sets |SrvOpen->BufferingFlags = 0| and
+ * disables SRV_OPEN collapsing.
+ *
+ * Since we treat all regular NFS files as sparse this damages performance.
+ * FIXME: |RxCommonFileSystemControl()| should be fixed instead, IMO
+ * each RDR should do it's own handling of |FCB_STATE_DISABLE_LOCAL_BUFFERING|
+ * |SrvOpen->BufferingFlags| and |FCB_STATE_COLLAPSING_ENABLED|
+ */
+#define NFS41_DRIVER_INTERCEPT_SET_SPARSE 1
+
 #define NFS41_DRIVER_VOLUME_QUERY_CACHE 1
 
 /*

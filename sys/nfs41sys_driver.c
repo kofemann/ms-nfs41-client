@@ -923,17 +923,118 @@ out:
 }
 #endif /* NFS41_DRIVER_MAP_POSIXUNLINKRENAMECLASSES_HACK */
 
+#ifdef NFS41_DRIVER_INTERCEPT_SET_SPARSE
+/*
+ * |nfs41_FsdDispatchSetSparse()| - Intercept |FSCTL_SET_SPARSE|
+ * because the default RDBSS implemenation in |RxCommonFileSystemControl()|
+ * disables local buffering, sets |SrvOpen->BufferingFlags = 0| and
+ * disables SRV_OPEN collapsing.
+ * Since we treat all regular NFS files as sparse this damages performance.
+ *
+ * FIXME: |RxCommonFileSystemControl()| should be fixed instead, IMO
+ * each RDR should do it's own handling of |FCB_STATE_DISABLE_LOCAL_BUFFERING|
+ * |SrvOpen->BufferingFlags| and |FCB_STATE_COLLAPSING_ENABLED|
+ */
+static
+NTSTATUS nfs41_FsdDispatchSetSparse(
+    IN PIRP Irp,
+    IN PIO_STACK_LOCATION IrpSp)
+{
+    NTSTATUS status;
+    PFILE_OBJECT fileObject = IrpSp->FileObject;
+    PMRX_FCB fcb;
+    PMRX_FOBX fobx;
+    PMRX_SRV_OPEN srvOpen;
+    ULONG inputLength = IrpSp->Parameters.FileSystemControl.InputBufferLength;
+    PFILE_SET_SPARSE_BUFFER sparse = (PFILE_SET_SPARSE_BUFFER)Irp->AssociatedIrp.SystemBuffer;
+
+    if (fileObject != NULL) {
+        fcb = (PMRX_FCB)fileObject->FsContext;
+        fobx = (PMRX_FOBX)fileObject->FsContext2;
+    }
+    else {
+        DbgP("nfs41_FsdDispatchSetSparse: "
+            "FAIL: fileObject==NULL\n");
+        status = STATUS_INVALID_PARAMETER;
+        goto out;
+    }
+
+    if ((fcb == NULL) ||
+        (NodeType(fcb) != RDBSS_NTC_STORAGE_TYPE_FILE)) {
+        DbgP("nfs41_FsdDispatchSetSparse: "
+            "FAIL: invalid or non-file fcb=0x%p\n", fcb);
+        status = STATUS_NOT_SUPPORTED;
+        goto out;
+    }
+
+    if ((fobx == NULL) ||
+        (NodeType(fobx) != RDBSS_NTC_FOBX) ||
+        (fobx->pSrvOpen == NULL)) {
+        DbgP("nfs41_FsdDispatchSetSparse: "
+            "FAIL: invalid fobx=0x%p\n", fobx);
+        status = STATUS_INVALID_DEVICE_STATE;
+        goto out;
+    }
+
+    srvOpen = fobx->pSrvOpen;
+
+    if ((NodeType(srvOpen) != RDBSS_NTC_SRVOPEN) ||
+        (srvOpen->pFcb != fcb)) {
+        DbgP("nfs41_FsdDispatchSetSparse: "
+            "FAIL: invalid SRV_OPEN=0x%p for fcb=0x%p\n",
+            srvOpen, fcb);
+        status = STATUS_INVALID_DEVICE_STATE;
+        goto out;
+    }
+
+    if ((inputLength == 0) ||
+        ((inputLength >= sizeof(FILE_SET_SPARSE_BUFFER)) &&
+            (sparse != NULL) && sparse->SetSparse)) {
+        DbgP("nfs41_FsdDispatchSetSparse: "
+            "SUCCESS: FSCTL_SET_SPARSE(SetSparse=TRUE) for file='%wZ'\n",
+            srvOpen->pAlreadyPrefixedName);
+        status = STATUS_SUCCESS;
+    }
+    else {
+        if (((inputLength >= sizeof(FILE_SET_SPARSE_BUFFER)) &&
+            (sparse != NULL))) {
+            DbgP("nfs41_FsdDispatchSetSparse: "
+                "FAIL: FSCTL_SET_SPARSE(SetSparse=FALSE) is not supported "
+                "for file='%wZ'\n",
+                srvOpen->pAlreadyPrefixedName);
+            status = STATUS_INVALID_PARAMETER;
+        }
+        else {
+            DbgP("nfs41_FsdDispatchSetSparse: "
+                "FAIL: invalid input buffer, length=%lu, buffer=0x%p, "
+                "file='%wZ'\n",
+                inputLength,
+                sparse,
+                srvOpen->pAlreadyPrefixedName);
+            status = STATUS_INVALID_PARAMETER;
+        }
+    }
+
+out:
+    Irp->IoStatus.Status = status;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NFS41FS_INCREMENT);
+    return status;
+}
+#endif /* NFS41_DRIVER_INTERCEPT_SET_SPARSE */
+
 /* |nfs41_FsdDispatch()| - must be public symbol */
 NTSTATUS nfs41_FsdDispatch(
     IN PDEVICE_OBJECT dev,
     IN PIRP Irp)
 {
 #if defined(NFS41_DRIVER_UPDOWNCALL_FASTPATH) || \
+    defined(NFS41_DRIVER_INTERCEPT_SET_SPARSE) || \
     defined(DEBUG_FSDDISPATCH) || \
     (defined(DEBUG_WARN_POSIXUNLINKRENAME_CLASSES) && \
         !defined(NFS41_DRIVER_MAP_POSIXUNLINKRENAMECLASSES_HACK))
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
-#endif /* NFS41_DRIVER_UPDOWNCALL_FASTPATH || DEBUG_FSDDISPATCH || DEBUG_WARN_POSIXUNLINKRENAME_CLASSES */
+#endif /* NFS41_DRIVER_UPDOWNCALL_FASTPATH || NFS41_DRIVER_INTERCEPT_SET_SPARSE || DEBUG_FSDDISPATCH || DEBUG_WARN_POSIXUNLINKRENAME_CLASSES */
     NTSTATUS status;
 
 #ifdef DEBUG_FSDDISPATCH
@@ -949,6 +1050,16 @@ NTSTATUS nfs41_FsdDispatch(
         status = STATUS_INVALID_DEVICE_REQUEST;
         goto out;
     }
+
+#ifdef NFS41_DRIVER_INTERCEPT_SET_SPARSE
+    if ((IrpSp->MajorFunction == IRP_MJ_FILE_SYSTEM_CONTROL) &&
+        (IrpSp->MinorFunction == IRP_MN_USER_FS_REQUEST) &&
+        (IrpSp->Parameters.FileSystemControl.FsControlCode ==
+            FSCTL_SET_SPARSE)) {
+        status = nfs41_FsdDispatchSetSparse(Irp, IrpSp);
+        goto out;
+    }
+#endif /* NFS41_DRIVER_INTERCEPT_SET_SPARSE */
 
 #ifdef NFS41_DRIVER_UPDOWNCALL_FASTPATH
     if (((IrpSp->MajorFunction == IRP_MJ_DEVICE_CONTROL) ||

@@ -368,6 +368,7 @@ NTSTATUS unmarshal_nfs41_queryallocatedranges(
     return status;
 }
 
+#ifndef NFS41_DRIVER_INTERCEPT_SET_SPARSE
 static
 NTSTATUS nfs41_SetSparse(
     IN OUT PRX_CONTEXT RxContext)
@@ -437,6 +438,7 @@ out:
     DbgEx();
     return status;
 }
+#endif /* !NFS41_DRIVER_INTERCEPT_SET_SPARSE */
 
 static
 NTSTATUS check_nfs41_setzerodata_args(
@@ -2144,9 +2146,11 @@ NTSTATUS nfs41_FsCtl(
     case FSCTL_QUERY_ALLOCATED_RANGES:
         status = nfs41_QueryAllocatedRanges(RxContext);
         break;
+#ifndef NFS41_DRIVER_INTERCEPT_SET_SPARSE
     case FSCTL_SET_SPARSE:
         status = nfs41_SetSparse(RxContext);
         break;
+#endif /* !NFS41_DRIVER_INTERCEPT_SET_SPARSE */
     case FSCTL_SET_ZERO_DATA:
         status = nfs41_SetZeroData(RxContext);
         break;
